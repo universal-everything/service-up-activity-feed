@@ -1,0 +1,31 @@
+name: Test
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: test-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # The organisation ruleset requires a check named `test` before a merge.
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22.23.4
+          cache: npm
+      # All dependencies are public. The empty token only fills the placeholder in .npmrc.
+      - run: npm ci
+        env:
+          NPM_TOKEN: ''
+      # Type check (vue-tsc) and production build.
+      - run: npm run build
