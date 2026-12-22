@@ -2,6 +2,7 @@ import type { Transaction, TransactionArg } from './types'
 import type { FeedEntry, Lsp7TransferDecoded, Lsp8TransferDecoded, LyxSentDecoded, LyxReceivedDecoded, FollowDecoded, UnfollowDecoded, DataChangedDecoded, ActionExecutedDecoded } from './feedTypes'
 import { isBurnAddress } from './formatters'
 import { readPhloxSwap } from './phlox'
+import { readDataChanges } from './dataChanges'
 import { getStakingverseAction } from './stakingverse'
 
 const ZERO_ADDRESS = '0x0000000000000000000000000000000000000000'
@@ -32,6 +33,7 @@ export function feedEntryToTransaction(entry: FeedEntry): Transaction {
     blockTimestamp: entry.timestamp,
     transactionIndex: entry.transactionIndex ?? 0,
     transactionHash: entry.transactionHash,
+    feedRowId: entry.id,
     status: 1, // Feed API only indexes successful events
     gasUsed: '0',
     gasPrice: '0',
@@ -43,7 +45,7 @@ export function feedEntryToTransaction(entry: FeedEntry): Transaction {
     logs: [],
   }
 
-  const decoded = entry.decoded
+  const decoded = entry.decoded ?? {} // undefined when the payload could not be parsed
 
   switch (entry.eventType) {
     case 'lyx_sent':
@@ -143,16 +145,23 @@ export function feedEntryToTransaction(entry: FeedEntry): Transaction {
 
     case 'data_changed': {
       const d = decoded as DataChangedDecoded
-      const dataKeyHex = d.key || ''
+      const changes = readDataChanges(decoded)
+      const keys = changes.map((change) => change.key || '')
+      const values = changes.map((change) => change.value || '0x')
       return {
         ...base,
         from: d.profile_id || entry.address || '',
         to: d.profile_id || entry.address || '',
-        functionName: 'setData',
-        args: [
-          { name: 'dataKey', internalType: 'bytes32', type: 'bytes32', value: dataKeyHex },
-          { name: 'dataValue', internalType: 'bytes', type: 'bytes', value: d.value || '0x' },
-        ],
+        functionName: changes.length > 1 ? 'setDataBatch' : 'setData',
+        args: changes.length > 1
+          ? [
+              { name: 'dataKeys', internalType: 'bytes32[]', type: 'bytes32[]', value: keys },
+              { name: 'dataValues', internalType: 'bytes[]', type: 'bytes[]', value: values },
+            ]
+          : [
+              { name: 'dataKey', internalType: 'bytes32', type: 'bytes32', value: keys[0] },
+              { name: 'dataValue', internalType: 'bytes', type: 'bytes', value: values[0] },
+            ],
         // Map known dataKeys to standard field for classifyTransaction compatibility
         standard: dataKeyToStandard(entry.dataKey),
       }

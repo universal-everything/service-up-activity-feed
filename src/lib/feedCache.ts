@@ -24,6 +24,8 @@ const PROFILE_MAX_AGE_MS = 14 * 24 * 60 * 60 * 1000
 interface StoredFeed {
   savedAt: number
   hasMore: boolean
+  /** Missing in caches of older versions, which kept one row per transaction. */
+  allRows?: boolean
   /** Entries serialised with BigInt values as "123n" strings. */
   entries: string
 }
@@ -31,6 +33,8 @@ interface StoredFeed {
 export interface CachedFeed {
   savedAt: number
   hasMore: boolean
+  /** False when rows are missing between the cached ones. */
+  allRows: boolean
   entries: FeedEntry[]
 }
 
@@ -80,7 +84,7 @@ export function readFeedCache(chainId: number, profileId?: string, now = Date.no
       profileArgs: cleanRelationshipArgs<NonNullable<FeedEntry['profileArgs']>[number]>(entry.profileArgs),
       assetArgs: cleanRelationshipArgs<NonNullable<FeedEntry['assetArgs']>[number]>(entry.assetArgs),
     }))
-    return { savedAt: stored.savedAt, hasMore: stored.hasMore !== false, entries }
+    return { savedAt: stored.savedAt, hasMore: stored.hasMore !== false, allRows: stored.allRows === true, entries }
   } catch {
     return null
   }
@@ -117,6 +121,7 @@ export function writeFeedCache(
       savedAt: now,
       // Dropping the older rows means there is more to page through.
       hasMore: hasMore || entries.length > kept.length,
+      allRows: true,
       entries: JSON.stringify(kept, (_k, v) => (typeof v === 'bigint' ? `${v.toString()}n` : v)),
     }
     value = JSON.stringify(stored)

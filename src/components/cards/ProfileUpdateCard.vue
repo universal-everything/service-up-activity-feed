@@ -101,7 +101,7 @@ const groupTxs = computed<Transaction[]>(() => (props.tx as any)._groupTxs || [p
 const currentTx = computed(() => groupTxs.value[currentPage.value] || props.tx)
 
 // Live updates prepend newer transactions to a group that stays mounted (see
-// itemKey in TransactionList). Keep a paged-back view on the same transaction.
+// displayItems in TransactionList). Keep a paged-back view on the same transaction.
 watch(groupTxs, (next, prev) => {
   if (currentPage.value === 0) return
   const shown = prev[currentPage.value]
@@ -126,24 +126,28 @@ const toProfileUrl = computed(() => {
 const updateType = computed(() => {
   const args = props.tx.args
   if (!args) return 'unknown'
+  let hasGrid = false
+  let hasProfile = false
   for (const arg of args) {
     if (arg.name === 'dataKey' || arg.name === 'dataKeys') {
       const val = arg.value
       const keys = typeof val === 'string' ? [val] : Array.isArray(val) ? val : []
       for (const key of keys) {
         const k = String(key).toLowerCase()
-        if (k === LSP28_KEY.toLowerCase()) return 'grid'
-        if (k === LSP3_KEY.toLowerCase()) return 'profile'
+        if (k === LSP28_KEY.toLowerCase()) hasGrid = true
+        if (k === LSP3_KEY.toLowerCase()) hasProfile = true
       }
     }
   }
-  return 'unknown'
+  if (hasGrid && hasProfile) return 'profile-and-grid'
+  return hasGrid ? 'grid' : hasProfile ? 'profile' : 'unknown'
 })
 
 const actionText = computed(() => {
   switch (updateType.value) {
     case 'grid': return 'edited their grid'
     case 'profile': return 'edited their profile'
+    case 'profile-and-grid': return 'edited their profile and grid'
     default: return 'updated profile data'
   }
 })
@@ -151,7 +155,8 @@ const actionText = computed(() => {
 const actionIcon = computed(() => {
   switch (updateType.value) {
     case 'grid': return '🧩'
-    case 'profile': return '✨'
+    case 'profile':
+    case 'profile-and-grid': return '✨'
     default: return '✏️'
   }
 })

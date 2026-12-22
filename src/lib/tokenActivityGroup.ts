@@ -1,5 +1,7 @@
 import type { Transaction } from './types'
+import { transactionKey } from './displayKeys'
 import { HYPERLANE_BRIDGE_CONTRACT, LIKES_CONTRACT } from './events'
+import { classifyTransaction, isBurnAddress } from './formatters'
 
 const ZERO_ADDRESS = '0x0000000000000000000000000000000000000000'
 
@@ -20,10 +22,22 @@ export interface TokenActivitySignature {
   type: string
   /** Minter for mints, sender for transfers and burns */
   actor: string
-  /** Receiver for transfers, zero/dead address for burns, minter for mints */
+  /** Receiver for transfers, zero/dead address for burns, minter for mints; empty for mixed moves */
   counterparty: string
+  /** Token contract; empty for mixed moves */
   contract: string
 }
+
+/** What an actor did with one token across a group */
+export interface TokenMovement {
+  verb: 'burned' | 'sent' | 'minted' | 'received'
+  contract: string
+  transactions: Transaction[]
+  /** Number of different receivers */
+  receivers: number
+}
+
+const MOVEMENT_VERBS: TokenMovement['verb'][] = ['burned', 'sent', 'minted', 'received']
 
 function getArg(tx: Transaction, name: string): unknown {
   return tx.args?.find(a => a.name === name)?.value
@@ -72,11 +86,90 @@ export function getTokenActivitySignature(tx: Transaction, type: string): TokenA
   return { type, actor: sender, counterparty: to, contract }
 }
 
-export function isSameTokenActivity(a: TokenActivitySignature, b: TokenActivitySignature): boolean {
-  return a.type === b.type &&
-    a.actor === b.actor &&
-    a.counterparty === b.counterparty &&
-    a.contract === b.contract
+function getSignature(tx: Transaction): TokenActivitySignature | null {
+  return getTokenActivitySignature(tx, classifyTransaction(tx).type)
+}
+
+function signatureKey({ type, actor, counterparty, contract }: TokenActivitySignature): string {
+  return [type, actor, counterparty, contract].join('|')
+}
+
+/**
+ * Group key per groupable token card. Token moves of one transaction (the legs
+ * of a swap, a payment with its fees) belong to one action and share a key, as do
+ * its NFTs of one collection moving the same way (an airdrop). Different NFT
+ * activity keeps its own cards, which show the NFT.
+ */
+export function getTokenGroupKeys(txs: readonly Transaction[]): Map<string, string> {
+  const moves = new Map<string, Map<string, string>>()
+  for (const tx of txs) {
+    const signature = getSignature(tx)
+    if (!signature) continue
+    const { type, contract } = signature
+    const scope = `${tx.transactionHash}|${type.startsWith('nft_') ? `${type}|${contract}` : 'tokens'}`
+    const rows = moves.get(scope) ?? new Map<string, string>()
+    moves.set(scope, rows.set(transactionKey(tx), signatureKey(signature)))
+  }
+
+  const keys = new Map<string, string>()
+  for (const rows of moves.values()) {
+    const shared = [...new Set(rows.values())].sort().join('+')
+    for (const row of rows.keys()) keys.set(row, shared)
+  }
+  return keys
+}
+
+/** The signature all cards of a run share, or one naming just the actor when they differ. */
+export function getTokenRunSignature(txs: readonly Transaction[]): TokenActivitySignature | undefined {
+  const signatures = txs.map(getSignature).filter((s): s is TokenActivitySignature => !!s)
+  if (!signatures.length) return undefined
+  if (new Set(signatures.map(signatureKey)).size === 1) return signatures[0]
+  return { type: signatures[0].type, actor: getMainActor(txs, signatures), counterparty: '', contract: '' }
+}
+
+/** The address taking part in most moves; between equals one with a profile name. */
+function getMainActor(txs: readonly Transaction[], signatures: TokenActivitySignature[]): string {
+  const moves = new Map<string, number>()
+  for (const { actor, counterparty } of signatures) {
+    for (const address of new Set([actor, counterparty])) {
+      if (!isBurnAddress(address)) moves.set(address, (moves.get(address) ?? 0) + 1)
+    }
+  }
+  const profiles = new Set<string>()
+  for (const tx of txs) {
+    if (tx.fromName?.startsWith('@')) profiles.add(tx.from.toLowerCase())
+    if (tx.toName?.startsWith('@')) profiles.add(String(getArg(tx, 'to')).toLowerCase())
+  }
+  const rank = (address: string) => (moves.get(address) ?? 0) * 2 + (profiles.has(address) ? 1 : 0)
+  return [...moves.keys()].reduce((best, address) => (rank(address) > rank(best) ? address : best), signatures[0].actor)
+}
+
+/** Sum up a group from the actor's point of view; moves between others are left out. */
+export function getTokenMovements(txs: readonly Transaction[], actor: string): TokenMovement[] {
+  const movements = new Map<string, TokenMovement & { counterparties: Set<string> }>()
+  for (const tx of txs) {
+    const signature = getSignature(tx)
+    if (!signature) continue
+    const verb = getMovementVerb(signature, actor)
+    if (!verb) continue
+    const key = `${verb}|${signature.contract}`
+    const movement = movements.get(key)
+      ?? { verb, contract: signature.contract, transactions: [], receivers: 0, counterparties: new Set() }
+    movements.set(key, movement)
+    movement.transactions.push(tx)
+    movement.receivers = movement.counterparties.add(signature.counterparty).size
+  }
+  return [...movements.values()]
+    .map(({ counterparties: _, ...movement }) => movement)
+    .sort((a, b) => MOVEMENT_VERBS.indexOf(a.verb) - MOVEMENT_VERBS.indexOf(b.verb) || (a.contract < b.contract ? -1 : 1))
+}
+
+function getMovementVerb(signature: TokenActivitySignature, actor: string): TokenMovement['verb'] | null {
+  if (signature.actor === actor) {
+    if (signature.type.endsWith('_burn')) return 'burned'
+    return signature.type.endsWith('_mint') ? 'minted' : 'sent'
+  }
+  return signature.counterparty === actor ? 'received' : null
 }
 
 /** Raw LSP7 amount of a single mint/transfer/burn, or null when unknown */

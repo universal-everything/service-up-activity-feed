@@ -1,6 +1,7 @@
 import type { FeedEntry } from './feedTypes'
 import type { Transaction } from './types'
-import { dedupeFeedTransferWrappers } from './feedDedupe'
+import { dedupeFeedTransferWrappers, dedupeFollowWrappers, dedupeLyxTransfers } from './feedDedupe'
+import { consolidateDataChanges } from './dataChanges'
 import { consolidatePhloxSwaps } from './phlox'
 import { feedEntryToTransaction } from './feedAdapter'
 import { classifyTransaction } from './formatters'
@@ -22,15 +23,18 @@ export const KNOWN_TX_TYPES = new Set([
 /**
  * Adapt FeedEntry[] → Transaction[] for the card components.
  * Pipeline:
+ *   consolidateDataChanges       – one entry per edited address and transaction.
  *   dedupeFeedTransferWrappers   – drop action_executed wrappers whose transfers
  *                                  also exist as standalone lsp7/lsp8 rows.
+ *   dedupeFollowWrappers         – same for wrappers of a follow/unfollow row.
+ *   dedupeLyxTransfers           – one row per LYX transfer instead of up to three.
  *   consolidatePhloxSwaps        – group swap legs (router/feeSplitter transfers
  *                                  + token authorize prep) into one annotated
  *                                  action_executed entry.
  *   classifyTransaction          – filter unknown types unless in dev mode.
  */
 export function feedEntriesToTransactions(entries: readonly FeedEntry[], devMode: boolean): Transaction[] {
-  const deduped = dedupeFeedTransferWrappers(entries)
+  const deduped = dedupeLyxTransfers(dedupeFollowWrappers(dedupeFeedTransferWrappers(consolidateDataChanges(entries))))
   const { entries: consolidated } = consolidatePhloxSwaps(deduped)
   const adapted: Transaction[] = []
   for (const entry of consolidated) {

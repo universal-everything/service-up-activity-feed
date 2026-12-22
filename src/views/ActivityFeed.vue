@@ -166,8 +166,10 @@ const filteredTransactions = computed(() => feedEntriesToTransactions(feedEntrie
 // straight away (they animate in); further down a pill offers them, so content
 // never shifts under the reader.
 const pendingCount = computed(() => {
+  // Transactions rather than cards: grouped cards would make the number too high.
   const update = pending.value
-  return update ? feedEntriesToTransactions(update.entries, devMode.value).length : 0
+  const shown = update ? feedEntriesToTransactions(update.entries, devMode.value) : []
+  return new Set(shown.map((tx) => tx.transactionHash)).size
 })
 const pendingLabel = computed(() => {
   const more = pending.value?.replace ? '+' : ''

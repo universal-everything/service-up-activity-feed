@@ -171,7 +171,7 @@ const groupTxs = computed<Transaction[]>(() => (props.tx as any)._groupTxs || [p
 const currentTx = computed(() => groupTxs.value[currentPage.value] || props.tx)
 
 // Live updates prepend newer transactions to a group that stays mounted (see
-// itemKey in TransactionList). Keep a paged-back view on the same transaction.
+// displayItems in TransactionList). Keep a paged-back view on the same transaction.
 watch(groupTxs, (next, prev) => {
   if (currentPage.value === 0) return
   const shown = prev[currentPage.value]
@@ -291,7 +291,7 @@ const videoUrl = computed(() => {
 })
 
 // Check if the "image" is actually a video. A grouped card stays mounted when a
-// live update makes a newer transaction its representative (see itemKey in
+// live update makes a newer transaction its representative (see displayItems in
 // TransactionList), so detection starts over for it and late results of an
 // earlier run are dropped.
 let detectionRun = 0
