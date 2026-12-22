@@ -118,7 +118,7 @@ watch(() => [props.address, props.tokenId] as const, ([addr, tid]) => {
   tokenMeta.value = null
   if (addr && tid) {
     tokenMetaLoading.value = true
-    fetchTokenIdMetadata(addr, tid).then(meta => {
+    fetchTokenIdMetadata(addr, tid, props.chainId).then(meta => {
       if (meta) tokenMeta.value = meta
     }).finally(() => {
       tokenMetaLoading.value = false

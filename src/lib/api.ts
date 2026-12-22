@@ -1,138 +1,107 @@
 import type { AddressIdentity } from './types'
+import { createBatchLookup } from './batchLookup'
+import { feedApiUrl } from './chains'
 
 const ENVIO_GRAPHQL = 'https://envio.lukso-mainnet.universal.tech/v1/graphql'
 
-/**
- * Fetch profile tags from Envio for a batch of addresses.
- * Returns a map of address → tags array.
- */
-export async function fetchProfileTags(addresses: string[]): Promise<Record<string, string[]>> {
-  if (!addresses.length) return {}
-  try {
-    const fragments = addresses.map((addr, i) =>
-      `p${i}: Profile_by_pk(id: "${addr.toLowerCase()}") { id tags }`
-    ).join('\n')
-    const query = `{ ${fragments} }`
-    const res = await fetch(ENVIO_GRAPHQL, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ query }),
-    })
-    if (!res.ok) return {}
-    const json = await res.json()
-    const result: Record<string, string[]> = {}
-    for (let i = 0; i < addresses.length; i++) {
-      const profile = json.data?.[`p${i}`]
-      if (profile?.tags?.length) {
-        result[profile.id || addresses[i].toLowerCase()] = profile.tags
-      }
-    }
-    return result
-  } catch {
-    return {}
-  }
+/** Run a query on the indexer of a chain. Throws when it fails. */
+async function queryIndexer(chainId: number, query: string): Promise<any> {
+  const res = await fetch(feedApiUrl(chainId), {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ query }),
+  })
+  if (!res.ok) throw new Error(`Indexer lookup failed: ${res.status}`)
+  const { data } = await res.json()
+  if (!data) throw new Error('Indexer lookup failed')
+  return data
 }
 
-/**
- * Fetch lsp8TokenIdFormat from Envio for a batch of asset addresses.
- * Returns a map of address → lsp8TokenIdFormat (number).
- */
-export async function fetchAssetTokenIdFormats(addresses: string[]): Promise<Record<string, number>> {
-  if (!addresses.length) return {}
-  try {
-    const fragments = addresses.map((addr, i) =>
-      `a${i}: Asset_by_pk(id: "${addr.toLowerCase()}") { id lsp8TokenIdFormat }`
-    ).join('\n')
-    const query = `{ ${fragments} }`
-    const res = await fetch(ENVIO_GRAPHQL, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ query }),
-    })
-    if (!res.ok) return {}
-    const json = await res.json()
-    const result: Record<string, number> = {}
-    for (let i = 0; i < addresses.length; i++) {
-      const asset = json.data?.[`a${i}`]
-      if (asset && asset.lsp8TokenIdFormat != null) {
-        result[asset.id || addresses[i].toLowerCase()] = asset.lsp8TokenIdFormat
-      }
-    }
-    return result
-  } catch {
-    return {}
+type IdentityExtras = Pick<AddressIdentity, 'tags' | 'lsp8TokenIdFormat'>
+
+const lookupIdentityExtras = createBatchLookup<IdentityExtras>(async (addresses, chainId) => {
+  const ids = JSON.stringify(addresses)
+  const { Profile, Asset } = await queryIndexer(chainId, `{
+    Profile(where: { id: { _in: ${ids} } }) { id tags }
+    Asset(where: { id: { _in: ${ids} } }) { id lsp8TokenIdFormat }
+  }`)
+
+  const extras: Record<string, IdentityExtras> = {}
+  for (const { id, tags } of Profile) {
+    if (tags?.length) extras[id] = { tags }
   }
-}
+  for (const { id, lsp8TokenIdFormat } of Asset) {
+    if (lsp8TokenIdFormat != null) extras[id] = { ...extras[id], lsp8TokenIdFormat }
+  }
+  return extras
+})
 
 /**
- * Fetch token name from the Envio indexer.
- * Queries both the Asset table (direct) and Token table (LSP8 collection tokens).
- * Only returns the name — images come from the resolve API.
+ * Fetch what the resolve API does not return: tags of a profile and
+ * lsp8TokenIdFormat of an asset. Null without either. Rejects on failure.
  */
+export function fetchIdentityExtras(address: string, chainId: number): Promise<IdentityExtras | null> {
+  return lookupIdentityExtras(address.toLowerCase(), chainId)
+}
+
 export interface TokenAsset {
   src: string
   url?: string
   fileType?: string
 }
 
-export async function fetchTokenName(address: string): Promise<(Partial<AddressIdentity> & { assets?: TokenAsset[] }) | null> {
-  try {
-    const lower = address.toLowerCase()
+type TokenName = Partial<AddressIdentity> & { assets?: TokenAsset[] }
 
-    // Query both Asset name and Token entries where this address is the tokenId
-    const query = `{
-      Asset_by_pk(id: "${lower}") {
-        name
-        description
-        assets { src url fileType }
-      }
-      Token(where: {asset_id: {_eq: "${lower}"}}, limit: 1) {
-        name
-        description
-        lsp4TokenName
-        lsp8ReferenceContract_id
-        assets { src url fileType }
-      }
-    }`
-
-    const res = await fetch(ENVIO_GRAPHQL, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ query }),
-    })
-    if (!res.ok) return null
-    const data = await res.json()
-
-    // Check Token table first (has individual moment/token names)
-    const tokens = data.data?.Token
-    if (tokens?.length) {
-      const token = tokens[0]
-      if (token.name || token.lsp4TokenName) {
-        return {
-          address: lower,
-          name: token.name || undefined,
-          lsp4TokenName: token.lsp4TokenName || undefined,
-          description: token.description || undefined,
-          assets: token.assets || undefined,
-        }
-      }
+// Asset has the names of token contracts, Token those of single tokens that are
+// contracts themselves (e.g. Forever Moments).
+const lookupTokenName = createBatchLookup<TokenName>(async (addresses, chainId) => {
+  const ids = JSON.stringify(addresses)
+  const { Asset, Token } = await queryIndexer(chainId, `{
+    Asset(where: { id: { _in: ${ids} } }) {
+      id
+      name
+      description
+      assets { src url fileType }
     }
-
-    // Fallback to Asset table
-    const asset = data.data?.Asset_by_pk
-    if (asset?.name) {
-      return {
-        address: lower,
-        lsp4TokenName: asset.name,
-        description: asset.description || undefined,
-        assets: asset.assets || undefined,
-      }
+    Token(where: { asset_id: { _in: ${ids} } }, distinct_on: asset_id) {
+      asset_id
+      name
+      description
+      lsp4TokenName
+      assets { src url fileType }
     }
+  }`)
 
-    return null
-  } catch {
-    return null
+  const names: Record<string, TokenName> = {}
+  for (const asset of Asset) {
+    if (!asset.name) continue
+    names[asset.id] = {
+      address: asset.id,
+      lsp4TokenName: asset.name,
+      description: asset.description || undefined,
+      assets: asset.assets || undefined,
+    }
   }
+  // Token goes last as it wins (has individual moment/token names)
+  for (const token of Token) {
+    if (!token.name && !token.lsp4TokenName) continue
+    names[token.asset_id] = {
+      address: token.asset_id,
+      name: token.name || undefined,
+      lsp4TokenName: token.lsp4TokenName || undefined,
+      description: token.description || undefined,
+      assets: token.assets || undefined,
+    }
+  }
+  return names
+})
+
+/**
+ * Fetch token name from the Envio indexer, or null if there is none or on failure.
+ * Only returns the name — images come from the resolve API.
+ */
+export function fetchTokenName(address: string, chainId: number): Promise<TokenName | null> {
+  return lookupTokenName(address.toLowerCase(), chainId).catch(() => null)
 }
 
 /**
@@ -173,6 +142,45 @@ export async function fetchFMomentByBlock(
   }
 }
 
+interface TokenIdMetadata {
+  images: Array<{ src: string; width: number | null; height: number | null }>
+  icons: Array<{ src: string; width: number | null; height: number | null }>
+  name: string | null
+  assetId: string | null
+  assets: TokenAsset[]
+}
+
+const lookupTokenIdMetadata = createBatchLookup<TokenIdMetadata>(async (keys, chainId) => {
+  const tokens = keys.map((key) => {
+    const [collection, tokenId] = JSON.parse(key)
+    return `{
+      lsp8ReferenceContract_id: { _eq: ${JSON.stringify(collection)} }
+      tokenId: { _eq: ${JSON.stringify(tokenId)} }
+    }`
+  })
+  const { Token } = await queryIndexer(chainId, `{
+    Token(where: { _or: [${tokens.join(', ')}] }) {
+      lsp8ReferenceContract_id
+      tokenId
+      asset_id
+      name
+      images { src width height }
+      icons { src width height }
+      assets { src url fileType }
+    }
+  }`)
+  return Object.fromEntries(Token.map((token: any) => [
+    JSON.stringify([token.lsp8ReferenceContract_id, token.tokenId]),
+    {
+      images: token.images || [],
+      icons: token.icons || [],
+      name: token.name || null,
+      assetId: token.asset_id || null,
+      assets: token.assets || [],
+    },
+  ]))
+}, (token) => !token?.images.length) // the indexer reads a new token's images a bit later
+
 /**
  * Fetch per-token metadata (images, name) from the Envio indexer.
  * For LSP8 collections, each tokenId can have its own metadata set via setDataForTokenId.
@@ -181,79 +189,38 @@ export async function fetchFMomentByBlock(
  * @param tokenId - The raw bytes32 tokenId (0x-prefixed)
  * @returns Token images and name, or null if not found
  */
-export async function fetchTokenIdMetadata(
+export function fetchTokenIdMetadata(
   collectionAddress: string,
-  tokenId: string
-): Promise<{ images: Array<{ src: string; width: number | null; height: number | null }>; icons: Array<{ src: string; width: number | null; height: number | null }>; name: string | null; assetId: string | null; assets: TokenAsset[] } | null> {
-  try {
-    const lower = collectionAddress.toLowerCase()
-    const tokenIdLower = tokenId.toLowerCase()
-
-    const query = `{
-      Token(where: {
-        lsp8ReferenceContract_id: { _eq: "${lower}" }
-        tokenId: { _eq: "${tokenIdLower}" }
-      }, limit: 1) {
-        asset_id
-        name
-        images { src width height }
-        icons { src width height }
-        assets { src url fileType }
-      }
-    }`
-
-    const res = await fetch(ENVIO_GRAPHQL, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ query }),
-    })
-    if (!res.ok) return null
-    const data = await res.json()
-    const tokens = data.data?.Token
-    if (!tokens?.length) return null
-    const token = tokens[0]
-    return {
-      images: token.images || [],
-      icons: token.icons || [],
-      name: token.name || null,
-      assetId: token.asset_id || null,
-      assets: token.assets || [],
-    }
-  } catch {
-    return null
-  }
+  tokenId: string,
+  chainId: number,
+): Promise<TokenIdMetadata | null> {
+  const key = JSON.stringify([collectionAddress.toLowerCase(), tokenId.toLowerCase()])
+  return lookupTokenIdMetadata(key, chainId).catch(() => null)
 }
 
 const LIKES_CONTRACT = '0x403bfd53617555295347e0f7725cfda480ab801e'
+
+const lookupLikesBalance = createBatchLookup<string>(async (addresses, chainId) => {
+  const { Hold } = await queryIndexer(chainId, `{
+    Hold(where: {
+      asset_id: { _eq: "${LIKES_CONTRACT}" }
+      profile_id: { _in: ${JSON.stringify(addresses)} }
+    }) {
+      profile_id
+      balance
+    }
+  }`)
+  return Object.fromEntries(Hold.map((hold: any) => [hold.profile_id, hold.balance]))
+}, () => true)
 
 /**
  * Fetch LIKES token balance for an address from Envio indexer.
  * Returns formatted whole number (decimals=18).
  */
-export async function fetchLikesBalance(address: string): Promise<string | null> {
+export async function fetchLikesBalance(address: string, chainId: number): Promise<string | null> {
   try {
-    const lower = address.toLowerCase()
-    const query = `{
-      Hold(where: {
-        asset_id: { _eq: "${LIKES_CONTRACT}" }
-        profile_id: { _eq: "${lower}" }
-      }, limit: 1) {
-        balance
-      }
-    }`
-
-    const res = await fetch(ENVIO_GRAPHQL, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ query }),
-    })
-    if (!res.ok) return null
-    const data = await res.json()
-    const holds = data.data?.Hold
-    if (!holds?.length) return '0'
-    const raw = BigInt(holds[0].balance)
-    const whole = raw / 10n ** 18n
-    return whole.toLocaleString()
+    const balance = await lookupLikesBalance(address.toLowerCase(), chainId)
+    return (BigInt(balance ?? 0) / 10n ** 18n).toLocaleString()
   } catch {
     return null
   }

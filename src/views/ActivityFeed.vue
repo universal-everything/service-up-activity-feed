@@ -144,6 +144,7 @@ const resolvedAddresses = computed(() => ({
 }))
 
 provide(ADDRESS_RESOLUTION_KEY, {
+  chainId,
   resolvedAddresses,
   requestResolution: (key) => addressStore?.requestResolution(key),
   isResolving: (key) => addressStore?.isResolving(key) ?? false,
