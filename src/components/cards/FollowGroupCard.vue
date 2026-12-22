@@ -20,7 +20,7 @@
           <div class="flex items-center -space-x-1">
             <a
               v-for="tx in previewTxs"
-              :key="tx.transactionHash"
+              :key="transactionKey(tx)"
               :href="`https://universaleverything.io/${getTarget(tx)}`"
               target="_blank"
               rel="noopener noreferrer"
@@ -50,7 +50,7 @@
           <div class="flex items-center -space-x-1">
             <a
               v-for="tx in previewTxs"
-              :key="tx.transactionHash"
+              :key="transactionKey(tx)"
               :href="`https://universaleverything.io/${getActor(tx)}`"
               target="_blank"
               rel="noopener noreferrer"
@@ -106,7 +106,7 @@
     <div v-if="expanded" class="mt-3 divide-y divide-neutral-100 dark:divide-neutral-850 border-t border-neutral-100 dark:border-neutral-850 nested-cards">
       <FollowCard
         v-for="tx in uniqueTransactions"
-        :key="tx.transactionHash"
+        :key="transactionKey(tx)"
         :tx="tx"
         :chain-id="chainId"
       />
@@ -118,6 +118,7 @@
 import { ref, computed, watchEffect } from 'vue'
 import type { Transaction } from '../../lib/types'
 import { useAddressResolver } from '../../composables/useAddressResolver'
+import { transactionKey } from '../../lib/displayKeys'
 import { optimizeImageUrl } from '../../lib/formatters'
 import { isEOA, isBot, makeBlockie } from '../../lib/eoa'
 import {

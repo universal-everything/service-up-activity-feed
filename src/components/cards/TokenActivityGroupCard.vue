@@ -12,18 +12,26 @@
           size="x-small"
         />
         <div class="basis-full h-0 sm:hidden"></div>
-        <span class="text-sm text-neutral-500 dark:text-neutral-400 flex items-center gap-1">
-          {{ verb }}
-          <a
-            :href="`https://universaleverything.io/asset/${signature.contract}`"
-            target="_blank"
-            rel="noopener noreferrer"
-            class="inline-flex items-center gap-1 font-medium text-neutral-800 dark:text-neutral-200 hover:underline"
-          >
-            <span v-if="totalAmount">{{ totalAmount }}</span>
-            <img v-if="tokenIconUrl" :src="tokenIconUrl" class="w-4 h-4 rounded-full" :alt="tokenDisplayName" />
-            <span>{{ tokenDisplayName }}</span>
-          </a>
+        <span class="text-sm text-neutral-500 dark:text-neutral-400 flex items-center gap-1 flex-wrap">
+          <template v-for="(move, index) in shownMovements" :key="`${move.verb}-${move.contract}`">
+            <span v-if="move.showVerb">{{ index ? '· ' : '' }}{{ move.verb }}</span>
+            <a
+              :href="`https://universaleverything.io/asset/${move.contract}`"
+              target="_blank"
+              rel="noopener noreferrer"
+              class="inline-flex items-center gap-1 font-medium text-neutral-800 dark:text-neutral-200 hover:underline"
+            >
+              <span v-if="move.amount">{{ move.amount }}</span>
+              <img v-if="move.iconUrl" :src="move.iconUrl" class="w-4 h-4 rounded-full" :alt="move.name" />
+              <span>{{ move.name }}</span>
+            </a>
+            <span v-if="move.verb === 'sent' && move.receivers > 1">to {{ move.receivers }} addresses</span>
+            <template v-if="move.namedCounterparty">
+              {{ move.verb === 'sent' ? 'to' : 'from' }}
+              <ProfileBadge v-bind="getBadgeProps(move.namedCounterparty)" size="x-small" />
+            </template>
+          </template>
+          <span v-if="hiddenCount">+{{ hiddenCount }} more</span>
           <template v-if="isTransfer">to</template>
           <template v-else-if="isBurn">🔥</template>
         </span>
@@ -37,10 +45,10 @@
           size="x-small"
         />
         <span
-          v-if="showCount"
+          v-if="repeatCount"
           class="text-xs font-medium text-neutral-500 dark:text-neutral-400 bg-neutral-100 dark:bg-neutral-700 rounded-full px-2 py-0.5"
         >
-          {{ transactions.length }}×
+          {{ repeatCount }}×
         </span>
         <TimeStamp :timestamp="transactions[0].blockTimestamp" />
       </div>
@@ -59,8 +67,8 @@
     <!-- Expanded: individual transfer cards -->
     <div v-if="expanded" class="mt-3 divide-y divide-neutral-100 dark:divide-neutral-850 border-t border-neutral-100 dark:border-neutral-850 nested-cards">
       <TransferCard
-        v-for="(tx, index) in transactions"
-        :key="`${(tx as any)._virtualKey || tx.transactionHash}-${index}`"
+        v-for="tx in transactions"
+        :key="transactionKey(tx)"
         :tx="tx"
         :chain-id="chainId"
       />
@@ -71,10 +79,11 @@
 <script setup lang="ts">
 import { ref, computed, watchEffect } from 'vue'
 import type { Transaction } from '../../lib/types'
-import type { TokenActivitySignature } from '../../lib/tokenActivityGroup'
-import { getRawTokenAmount } from '../../lib/tokenActivityGroup'
+import type { TokenActivitySignature, TokenMovement } from '../../lib/tokenActivityGroup'
+import { getRawTokenAmount, getTokenMovements } from '../../lib/tokenActivityGroup'
+import { transactionKey } from '../../lib/displayKeys'
 import { useAddressResolver } from '../../composables/useAddressResolver'
-import { formatWhole, optimizeImageUrl } from '../../lib/formatters'
+import { classifyTransaction, formatWhole, optimizeImageUrl } from '../../lib/formatters'
 import { isEOA as checkIsEOA, isBot as checkIsBot } from '../../lib/eoa'
 import ProfileBadge from '../shared/ProfileBadge.vue'
 import TimeStamp from '../shared/TimeStamp.vue'
@@ -91,14 +100,10 @@ const { getIdentity, queueResolve } = useAddressResolver()
 const expanded = ref(false)
 
 const isNft = computed(() => props.signature.type.startsWith('nft_'))
-const isTransfer = computed(() => props.signature.type.endsWith('_transfer'))
-const isBurn = computed(() => props.signature.type.endsWith('_burn'))
-
-const verb = computed(() => {
-  if (isTransfer.value) return 'sent'
-  if (isBurn.value) return 'burned'
-  return 'minted'
-})
+// Mixed moves have no shared counterparty (see getTokenRunSignature)
+const isMixed = computed(() => !props.signature.counterparty)
+const isTransfer = computed(() => !isMixed.value && props.signature.type.endsWith('_transfer'))
+const isBurn = computed(() => !isMixed.value && props.signature.type.endsWith('_burn'))
 
 // ─── Actor / receiver ───
 const actorIdentity = computed(() => getIdentity(props.signature.actor))
@@ -117,40 +122,80 @@ function getProfileUrl(images: Array<{ src: string; width: number }> | undefined
   return optimizeImageUrl((sorted.find(i => i.width >= 32) || sorted[0]).src, 32)
 }
 
-// ─── Token display ───
-const tokenIdentity = computed(() => getIdentity(props.signature.contract))
+// ─── What moved: one entry per token and direction ───
+const MAX_SHOWN_MOVEMENTS = 6
 
-const tokenDisplayName = computed(() => {
-  const identity = tokenIdentity.value
-  const first = props.transactions[0]
-  return identity?.lsp4TokenSymbol || identity?.lsp4TokenName || identity?.name ||
-    first?.feedTokenSymbol || first?.feedTokenName ||
-    (isNft.value ? 'NFT' : 'Token')
+const shownMovements = computed(() => {
+  const moves = getTokenMovements(props.transactions, props.signature.actor)
+    .map(move => ({ ...move, amount: getTotalAmount(move), name: getTokenName(move), iconUrl: getTokenIconUrl(move.contract) }))
+    .filter(move => !isMixed.value || move.amount !== '0')
+    .slice(0, MAX_SHOWN_MOVEMENTS)
+  return moves.map((move, i) => ({
+    ...move,
+    showVerb: move.verb !== moves[i - 1]?.verb,
+    namedCounterparty: isMixed.value && move.verb !== moves[i + 1]?.verb ? getSharedCounterparty(moves, move.verb) : '',
+  }))
 })
 
-const tokenIconUrl = computed(() => {
-  const identity = tokenIdentity.value
+/** The one address all sent tokens went to, or all received tokens came from. */
+function getSharedCounterparty(moves: TokenMovement[], verb: TokenMovement['verb']): string {
+  if (verb !== 'sent' && verb !== 'received') return ''
+  const counterparties = new Set(moves.filter(move => move.verb === verb).map(move => move.counterparty))
+  return counterparties.size === 1 ? [...counterparties][0] : ''
+}
+
+function getBadgeProps(address: string) {
+  const identity = getIdentity(address)
+  return {
+    address,
+    name: identity?.name,
+    profileUrl: getProfileUrl(identity?.profileImages),
+    isEOA: checkIsEOA(identity),
+    isBot: checkIsBot(identity),
+  }
+}
+
+// Moves the summary does not mention; they are listed when expanded
+const hiddenCount = computed(() =>
+  props.transactions.length - shownMovements.value.reduce((sum, move) => sum + move.transactions.length, 0)
+)
+
+function getTokenName(move: TokenMovement): string {
+  const identity = getIdentity(move.contract)
+  const first = move.transactions[0]
+  return identity?.lsp4TokenSymbol || identity?.lsp4TokenName || identity?.name ||
+    first.feedTokenSymbol || first.feedTokenName ||
+    (isNft.value ? 'NFT' : 'Token')
+}
+
+function getTokenIconUrl(contract: string): string {
+  const identity = getIdentity(contract)
   const images = identity?.icons?.length ? identity.icons : identity?.profileImages
   if (!images?.length) return ''
   const sorted = [...images].sort((a, b) => a.width - b.width)
   return optimizeImageUrl((sorted.find(i => i.width >= 32) || sorted[0]).src, 16)
-})
+}
 
 // ─── Amount: NFTs count items, LSP7 tokens sum the raw amounts ───
-const totalAmount = computed(() => {
-  if (isNft.value) return formatWhole(BigInt(props.transactions.length))
+function getTotalAmount(move: TokenMovement): string {
+  if (isNft.value) return formatWhole(BigInt(move.transactions.length))
   let total = 0n
-  for (const tx of props.transactions) {
-    const amount = getRawTokenAmount(tx, props.signature.type)
+  for (const tx of move.transactions) {
+    const amount = getRawTokenAmount(tx, classifyTransaction(tx).type)
     if (amount == null) return ''
     total += amount
   }
-  const decimals = tokenIdentity.value?.decimals ?? props.transactions[0]?.feedTokenDecimals ?? 18
+  const decimals = getIdentity(move.contract)?.decimals ?? move.transactions[0].feedTokenDecimals ?? 18
   return formatTokenAmount(total, decimals)
-})
+}
 
-// The NFT amount already is the item count — only LSP7 groups need the extra counter
-const showCount = computed(() => !isNft.value)
+// The NFT amount already is the item count — only LSP7 groups need the extra
+// counter. Mixed moves count how often the whole set was repeated.
+const repeatCount = computed(() => {
+  if (!isMixed.value) return isNft.value ? 0 : props.transactions.length
+  const repeats = new Set(props.transactions.map(tx => tx.transactionHash)).size
+  return repeats > 1 ? repeats : 0
+})
 
 function formatTokenAmount(value: bigint, decimals: number): string {
   const dec = BigInt(decimals)
@@ -169,8 +214,9 @@ function formatTokenAmount(value: bigint, decimals: number): string {
 
 // Queue address resolution
 watchEffect(() => {
-  const { actor, counterparty, contract } = props.signature
-  queueResolve(props.chainId, [...new Set([actor, counterparty, contract].filter(Boolean))])
+  const { actor, counterparty } = props.signature
+  const shown = shownMovements.value.flatMap(move => [move.contract, move.namedCounterparty])
+  queueResolve(props.chainId, [...new Set([actor, counterparty, ...shown].filter(Boolean))])
 })
 
 function toggleIfBackground(e: MouseEvent) {

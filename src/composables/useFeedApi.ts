@@ -135,6 +135,9 @@ export function useFeedApi(
   // check: the next check must reach at least this far down.
   let checkedUpTo: FeedEntry | undefined
   let cacheWriteTimer: ReturnType<typeof setTimeout> | null = null
+  // The list comes from an older version's cache, which lacks rows in between:
+  // the next poll replaces it, and until then it is not cached again.
+  let listIncomplete = false
   // The feed this generation shows, fixed at start(): route params can change
   // before the watcher restarts the feed.
   let feedChain = DEFAULT_CHAIN_ID
@@ -164,7 +167,7 @@ export function useFeedApi(
     const id = feedProfile
     cacheWriteTimer = setTimeout(() => {
       cacheWriteTimer = null
-      if (disposed || writeGeneration !== generation) return
+      if (disposed || writeGeneration !== generation || listIncomplete) return
       // A failed page is not the end of the feed; don't persist it as one.
       writeFeedCache(chain, id, feedEntries.value, hasMore.value || pagingFailed)
     }, CACHE_WRITE_DELAY_MS)
@@ -292,7 +295,8 @@ export function useFeedApi(
     if (entries.length >= pageSize) hasMore.value = true
     const current = pending.value ? mergeAndSortEntries(pending.value.entries, feedEntries.value) : feedEntries.value
     const knownKeys = new Set(current.map(feedEntryKey))
-    const unseen = entries.filter((entry) => !knownKeys.has(feedEntryKey(entry)))
+    // Merging leaves out deposits the indexer already reports.
+    const unseen = mergeAndSortEntries(current, entries).filter((entry) => !knownKeys.has(feedEntryKey(entry)))
     if (!unseen.length) return
     const top = feedEntries.value[0]
     // Rows below everything loaded (shown or pending) come back with their page.
@@ -344,6 +348,7 @@ export function useFeedApi(
     pending.value = null
     checkedUpTo = undefined
     pagingFailed = false
+    listIncomplete = false
     cursor = undefined
     loadingMore.value = false
     error.value = null
@@ -382,6 +387,7 @@ export function useFeedApi(
     }
     feedEntries.value = cached.entries
     hasMore.value = cached.hasMore
+    listIncomplete = !cached.allRows && !!oldestIndexedEntry(cached.entries)
     loading.value = false
     const revalidateGeneration = generation
     // The cached rows may have been saved before their explorer check
@@ -438,7 +444,7 @@ export function useFeedApi(
     // feeds re-read their newest page.
     const pollOptions = newestPage ? undefined : { cacheWindowMs: POLL_CACHE_WINDOW_MS }
     const afterLimit = pageSize * 2
-    const useAfter = !feedProfile && !!newestKnown && !newestPage
+    const useAfter = !feedProfile && !!newestKnown && !newestPage && !listIncomplete
     const page = useAfter
       ? await fetchGlobalFeedAfter(afterLimit, newestKnown!, feedChain, pollOptions)
       : await fetchIndexedPage(undefined, pollOptions)
@@ -447,7 +453,7 @@ export function useFeedApi(
 
     // An "after" page holds only new rows: shorter than its limit means it connects.
     const { fresh, contiguous } = spliceNewestPage(known, page, useAfter ? afterLimit : pageSize)
-    if (!contiguous) {
+    if (!contiguous || listIncomplete) {
       // Too much new activity to connect to the list: the newest page replaces it.
       if (page.length) pending.value = { entries: page, replace: true, hasMore: page.length >= pageSize }
     } else {
@@ -487,6 +493,7 @@ export function useFeedApi(
       inflightPoll = null
       loadingMore.value = false
       pagingFailed = false
+      listIncomplete = false
       error.value = null
       const entries = mergeAndSortEntries(update.entries, [])
       const lower = oldestIndexedEntry(entries)

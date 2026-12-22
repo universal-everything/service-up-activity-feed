@@ -2,7 +2,7 @@
 // so the live-update rules (merge on top vs. replace after a gap) are easy to
 // reason about and test in isolation.
 
-import type { FeedEntry } from './feedTypes'
+import type { ActionExecutedDecoded, FeedEntry } from './feedTypes'
 
 /** Rows the Stakingverse explorer supplement adds; their logIndex is synthetic (-1). */
 export function isSupplementEntry(entry: FeedEntry): boolean {
@@ -10,12 +10,24 @@ export function isSupplementEntry(entry: FeedEntry): boolean {
 }
 
 /**
- * Identity used to de-duplicate entries across pages, polls and the explorer
- * supplement. One entry per transaction, as introduced with the Stakingverse
- * supplement: the first occurrence wins.
+ * Identity used to de-duplicate entries across pages and polls. One transaction
+ * can have many rows; what belongs together is decided in feedPipeline.
  */
 export function feedEntryKey(entry: FeedEntry): string {
-  return entry.transactionHash || entry.id
+  return entry.id
+}
+
+/**
+ * Identity of the deposit an entry stands for, if it is one: an explorer row, or
+ * the vault call the indexer returns for a deposit made by a profile. Other
+ * indexer rows of the transaction (an sLYX mint, a data change) are not the
+ * deposit and must not hide it.
+ */
+function depositKey(entry: FeedEntry): string | null {
+  if (entry.eventType !== 'action_executed') return null
+  const { target, value } = (entry.decoded ?? {}) as ActionExecutedDecoded
+  if (!target || !value || /^0n?$/.test(String(value))) return null
+  return `${entry.transactionHash}|${target}`.toLowerCase()
 }
 
 /** > 0 when `a` is newer than `b`, < 0 when older, 0 for the same position. */
@@ -27,14 +39,19 @@ export function compareFeedPosition(a: FeedEntry, b: FeedEntry): number {
   return a.logIndex - b.logIndex
 }
 
-/** De-duplicate (earlier arguments win) and sort newest first. */
+/**
+ * De-duplicate (earlier arguments win) and sort newest first. An explorer
+ * deposit gives way to the indexer's own row for the same deposit.
+ */
 export function mergeAndSortEntries(primary: readonly FeedEntry[], secondary: readonly FeedEntry[]): FeedEntry[] {
+  const all = [...primary, ...secondary]
+  const indexedDeposits = new Set(all.filter((entry) => !isSupplementEntry(entry)).map(depositKey))
   const seen = new Set<string>()
   const merged: FeedEntry[] = []
 
-  for (const entry of [...primary, ...secondary]) {
+  for (const entry of all) {
     const key = feedEntryKey(entry)
-    if (seen.has(key)) continue
+    if (seen.has(key) || (isSupplementEntry(entry) && indexedDeposits.has(depositKey(entry)))) continue
     seen.add(key)
     merged.push(entry)
   }

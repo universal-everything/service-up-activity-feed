@@ -1,4 +1,6 @@
 import type { FeedEntry } from './feedTypes'
+import { feedEntryToTransaction } from './feedAdapter'
+import { classifyTransaction } from './formatters'
 
 const ZERO_ADDRESS = '0x0000000000000000000000000000000000000000'
 
@@ -16,7 +18,9 @@ interface TransferKeyParts {
 
 /**
  * Removes wrapper feed rows only when their represented transfer(s) are also
- * present as canonical standalone lsp7/lsp8 transfer rows.
+ * present as canonical standalone lsp7/lsp8 transfer rows. A profile feed can have
+ * just the profile's own transfers of an LSP7 batch: then the batch stays, as it
+ * lists every receiver and amount, and the transfers it repeats go.
  */
 export function dedupeFeedTransferWrappers(entries: readonly FeedEntry[]): FeedEntry[] {
   const canonicalCounts = new Map<string, number>()
@@ -27,11 +31,92 @@ export function dedupeFeedTransferWrappers(entries: readonly FeedEntry[]): FeedE
     canonicalCounts.set(key, (canonicalCounts.get(key) ?? 0) + 1)
   }
 
-  return entries.filter((entry) => {
+  const listedInBatch = new Map<string, number>()
+  const kept = entries.filter((entry) => {
     const wrapperKeys = getWrapperTransferKeys(entry)
     if (!wrapperKeys) return true
-    return !areAllKeysCovered(wrapperKeys, canonicalCounts)
+    if (areAllKeysCovered(wrapperKeys, canonicalCounts)) return false
+    for (const key of wrapperKeys) listedInBatch.set(key, (listedInBatch.get(key) ?? 0) + 1)
+    return true
   })
+
+  return kept.filter((entry) => {
+    const key = entry.eventType === 'lsp7_transfer' ? getStandaloneTransferKey(entry) : null
+    const listed = key ? listedInBatch.get(key) : undefined
+    if (!key || !listed) return true
+    listedInBatch.set(key, listed - 1)
+    return false
+  })
+}
+
+/**
+ * Removes the action_executed wrapper of a follow or unfollow when the event
+ * itself has its own row. Wrappers do not always name the followed address.
+ */
+export function dedupeFollowWrappers(entries: readonly FeedEntry[]): FeedEntry[] {
+  const followees = new Map<string, Set<string | null>>()
+
+  for (const entry of entries) {
+    if (entry.eventType !== 'follow' && entry.eventType !== 'unfollow') continue
+    const decoded = asRecord(entry.decoded)
+    const key = `${entry.transactionHash}|${entry.eventType}|${normalizeAddress(decoded?.follower)}`
+    const known = followees.get(key) ?? new Set()
+    followees.set(key, known.add(normalizeAddress(decoded?.followee)))
+  }
+
+  return entries.filter((entry) => {
+    if (entry.eventType !== 'action_executed') return true
+    const decoded = asRecord(entry.decoded)
+    const functionName = asRecord(decoded?.transaction)?.functionName
+    const known = followees.get(`${entry.transactionHash}|${functionName}|${normalizeAddress(decoded?.profile)}`)
+    if (!known) return true
+    const followee = normalizeAddress(feedEntryToTransaction(entry).args?.[0]?.value)
+    return followee !== null && !known.has(followee)
+  })
+}
+
+/** lyx_sent and lyx_received amounts are cut to three decimals. */
+const LYX_AMOUNT_PRECISION = 10n ** 15n
+
+/**
+ * One LYX transfer can have three rows: the call (exact amount), lyx_sent and
+ * lyx_received. Keeps the first of these that exists; equal transfers in the same
+ * transaction each keep their own row.
+ */
+export function dedupeLyxTransfers(entries: readonly FeedEntry[]): FeedEntry[] {
+  const lyxRows = entries.filter((entry) => entry.eventType === 'lyx_sent' || entry.eventType === 'lyx_received')
+  if (!lyxRows.length) return [...entries]
+
+  const hashes = new Set(lyxRows.map((entry) => entry.transactionHash))
+  const calls = entries.filter((entry) =>
+    entry.eventType === 'action_executed' && hashes.has(entry.transactionHash) && showsLyxAmount(entry))
+  const dropped = new Set<FeedEntry>()
+
+  for (const kept of [...calls, ...lyxRows.filter((entry) => entry.eventType === 'lyx_sent')]) {
+    if (dropped.has(kept)) continue
+    for (const side of ['lyx_sent', 'lyx_received']) {
+      if (side === kept.eventType) continue
+      const repeat = lyxRows.find((entry) =>
+        entry.eventType === side && !dropped.has(entry) && isSameLyxTransfer(kept, entry))
+      if (repeat) dropped.add(repeat)
+    }
+  }
+
+  return entries.filter((entry) => !dropped.has(entry))
+}
+
+function showsLyxAmount(entry: FeedEntry): boolean {
+  const { type } = classifyTransaction(feedEntryToTransaction(entry))
+  return type === 'value_transfer' || type === 'stakingverse_action'
+}
+
+function isSameLyxTransfer(a: FeedEntry, b: FeedEntry): boolean {
+  if (a.transactionHash !== b.transactionHash) return false
+  const [first, second] = [feedEntryToTransaction(a), feedEntryToTransaction(b)]
+  if (first.from.toLowerCase() !== second.from.toLowerCase()) return false
+  if (first.to.toLowerCase() !== second.to.toLowerCase()) return false
+  const difference = BigInt(first.value) - BigInt(second.value)
+  return difference > -LYX_AMOUNT_PRECISION && difference < LYX_AMOUNT_PRECISION
 }
 
 function areAllKeysCovered(keys: string[], canonicalCounts: ReadonlyMap<string, number>): boolean {
@@ -124,6 +209,7 @@ function getSingleTransferKey(
   const from = normalizeAddress(getArgValue(args, 'from'))
     || (functionName === 'mint' ? ZERO_ADDRESS : normalizeAddress(decoded.profile))
   const to = normalizeAddress(getArgValue(args, 'to'))
+    || (functionName === 'burn' ? ZERO_ADDRESS : null)
   const value = getTransferValue(kind, getTransferValueArg(args, kind))
 
   if (!from || !to || !value) return null
@@ -171,7 +257,7 @@ function getTransferKind(standard: unknown): TransferKind | null {
 }
 
 function isTransferFunction(functionName: string): boolean {
-  return functionName === 'transfer' || functionName === 'mint' || functionName === 'transferbatch'
+  return functionName === 'transfer' || functionName === 'mint' || functionName === 'burn' || functionName === 'transferbatch'
 }
 
 function inferWrapperAssetAddress(

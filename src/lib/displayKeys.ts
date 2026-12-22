@@ -1,3 +1,10 @@
+import type { Transaction } from './types'
+
+/** Identity of a single card: its feed row, as a transaction can have several. */
+export function transactionKey(tx: Transaction): string {
+  return tx.feedRowId || tx.transactionHash
+}
+
 /**
  * Display keys that carry over between renders of the feed list.
  *
@@ -10,7 +17,7 @@
 export interface KeyedItem {
   /** Default key; replaced by the carried-over key when there is one. */
   key: string
-  /** Stable identities of the item's members (e.g. transaction hashes). */
+  /** Stable identities of the item's members (see transactionKey). */
   memberKeys: string[]
 }
 

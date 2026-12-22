@@ -57,7 +57,7 @@
     <div v-if="expanded" class="mt-3 divide-y divide-neutral-100 dark:divide-neutral-850 border-t border-neutral-100 dark:border-neutral-850 nested-cards">
       <TransferCard
         v-for="tx in transactions"
-        :key="tx.transactionHash"
+        :key="transactionKey(tx)"
         :tx="tx"
         :chain-id="chainId"
       />
@@ -69,6 +69,7 @@
 import { ref, computed, watchEffect } from 'vue'
 import type { Transaction } from '../../lib/types'
 import { useAddressResolver } from '../../composables/useAddressResolver'
+import { transactionKey } from '../../lib/displayKeys'
 import { optimizeImageUrl, formatLYX } from '../../lib/formatters'
 import { isEOA, makeBlockie } from '../../lib/eoa'
 import { EXECUTED_EVENT, findLogByEvent } from '../../lib/events'

@@ -20,6 +20,8 @@ export interface Transaction {
   blockTimestamp: number
   transactionIndex: number
   transactionHash: string
+  /** Feed row this card is built from; one transaction can have several cards. */
+  feedRowId?: string
   status: number
   gasUsed: string
   gasPrice: string

@@ -84,10 +84,8 @@ import {
   findURByTypeId, getAddressFromURReceivedData
 } from '../lib/events'
 import type { TokenActivitySignature } from '../lib/tokenActivityGroup'
-import { createStableKeyAssigner } from '../lib/displayKeys'
-import {
-  getTokenActivitySignature, isSameTokenActivity, TOKEN_GROUP_MAX_GAP_SECONDS
-} from '../lib/tokenActivityGroup'
+import { createStableKeyAssigner, transactionKey } from '../lib/displayKeys'
+import { collectActivityRuns } from '../lib/activityGroups'
 
 const props = defineProps<{
   transactions: Transaction[]
@@ -182,7 +180,7 @@ const { getIdentity } = useAddressResolver()
 // LIKES_CONTRACT kept in events.ts for reference; batch splitting uses recipient identity check
 
 const flattenedTransactions = computed(() => {
-  const result: (Transaction & { _virtualKey?: string })[] = []
+  const result: Transaction[] = []
   for (const tx of props.transactions) {
     const toArg = tx.args?.find(a => a.name === 'to')
     const amountArg = tx.args?.find(a => a.name === 'amount')
@@ -219,9 +217,9 @@ const flattenedTransactions = computed(() => {
         const dataArg = tx.args?.find(a => a.name === 'data')
         const dataArr = Array.isArray(dataArg?.value) ? dataArg!.value as string[] : []
         for (let i = 0; i < toArr.length; i++) {
-          const virtualTx: Transaction & { _virtualKey?: string } = {
+          const virtualTx: Transaction = {
             ...tx,
-            _virtualKey: `${tx.transactionHash}-${i}`,
+            feedRowId: `${transactionKey(tx)}-${i}`,
             args: [
               { name: 'from', internalType: 'address', type: 'address', value: fromArr[i] || fromArr[0] || tx.from },
               { name: 'to', internalType: 'address', type: 'address', value: String(toArr[i]) },
@@ -279,14 +277,10 @@ function getFollowTarget(tx: Transaction): string {
   return (tx.to || '').toLowerCase()
 }
 
-function itemKey(tx: Transaction & { _virtualKey?: string }): string {
-  return tx._virtualKey || tx.transactionHash
-}
-
 // Keys carry over between renders so groups grow in place (see displayKeys.ts).
 const assignStableKeys = createStableKeyAssigner()
 
-function displayItemMembers(item: DisplayItem): (Transaction & { _virtualKey?: string })[] {
+function displayItemMembers(item: DisplayItem): Transaction[] {
   if (item.transactions?.length) return item.transactions
   const grouped = (item.tx as any)?._groupTxs as Transaction[] | undefined
   if (grouped?.length) return grouped
@@ -296,7 +290,7 @@ function displayItemMembers(item: DisplayItem): (Transaction & { _virtualKey?: s
 type DisplayItem = {
   key: string
   type: 'tx' | 'follow-group' | 'transfer-group' | 'token-group'
-  tx?: Transaction & { _virtualKey?: string }
+  tx?: Transaction
   transactions?: Transaction[]
   groupType?: 'same-actor' | 'same-target'
   sharedAddress?: string
@@ -307,28 +301,14 @@ type DisplayItem = {
 const displayItems = computed<DisplayItem[]>(() => {
   const txs = flattenedTransactions.value
   const items: DisplayItem[] = []
-  let i = 0
 
-
-  while (i < txs.length) {
-    const tx = txs[i]
-    const { type } = classifyTransaction(tx)
+  for (const { type, transactions: run, tokenSignature } of collectActivityRuns(txs)) {
+    const tx = run[0]
+    // Key on the oldest item so a group grows in place
+    const key = transactionKey(run[run.length - 1])
 
     if (type === 'follow' || type === 'unfollow') {
-      // Collect consecutive follows/unfollows of the same type
       const isUnfollow = type === 'unfollow'
-      const run: (Transaction & { _virtualKey?: string })[] = [tx]
-      let j = i + 1
-      while (j < txs.length) {
-        const { type: nextType } = classifyTransaction(txs[j])
-        if ((isUnfollow && nextType === 'unfollow') || (!isUnfollow && nextType === 'follow')) {
-          run.push(txs[j])
-          j++
-        } else {
-          break
-        }
-      }
-
       // Greedily split the run into sub-groups by shared actor or target
       let r = 0
       while (r < run.length) {
@@ -346,7 +326,7 @@ const displayItems = computed<DisplayItem[]>(() => {
         // Pick the larger sub-group (prefer actor grouping)
         if (actorGroupLen >= 2 && actorGroupLen >= targetGroupLen) {
           items.push({
-            key: itemKey(run[end - 1]),
+            key: transactionKey(run[end - 1]),
             type: 'follow-group',
             transactions: run.slice(r, end),
             groupType: 'same-actor',
@@ -356,7 +336,7 @@ const displayItems = computed<DisplayItem[]>(() => {
           r = end
         } else if (targetGroupLen >= 2) {
           items.push({
-            key: itemKey(run[endT - 1]),
+            key: transactionKey(run[endT - 1]),
             type: 'follow-group',
             transactions: run.slice(r, endT),
             groupType: 'same-target',
@@ -367,118 +347,30 @@ const displayItems = computed<DisplayItem[]>(() => {
         } else {
           // Single follow, no group
           const t = run[r]
-          items.push({ key: itemKey(t), type: 'tx', tx: t })
+          items.push({ key: transactionKey(t), type: 'tx', tx: t })
           r++
         }
       }
-      i = j
-    } else if (type === 'profile_update') {
-      // Group consecutive profile updates from same person with same update type
-      const run: (Transaction & { _virtualKey?: string })[] = [tx]
-      const actor = tx.to?.toLowerCase() || tx.from.toLowerCase()
-      let j = i + 1
-      while (j < txs.length) {
-        const { type: nextType } = classifyTransaction(txs[j])
-        const nextActor = txs[j].to?.toLowerCase() || txs[j].from.toLowerCase()
-        if (nextType === 'profile_update' && nextActor === actor) {
-          run.push(txs[j])
-          j++
-        } else {
-          break
-        }
-      }
-
-      if (run.length >= 2) {
-        // Collapse into single card — attach all grouped txs for pagination
-        const representative = { ...run[0], _groupCount: run.length, _groupTxs: run } as any
-        items.push({ key: itemKey(run[run.length - 1]), type: 'tx', tx: representative })
-      } else {
-        items.push({ key: itemKey(tx), type: 'tx', tx })
-      }
-      i = j
-    } else if (type === 'token_metadata_update') {
-      // Group consecutive token metadata updates targeting the same contract
-      const tokenTarget = tx.to?.toLowerCase() || ''
-      const run: (Transaction & { _virtualKey?: string })[] = [tx]
-      let j = i + 1
-      while (j < txs.length) {
-        const { type: nextType } = classifyTransaction(txs[j])
-        const nextTarget = txs[j].to?.toLowerCase() || ''
-        if (nextType === 'token_metadata_update' && nextTarget === tokenTarget) {
-          run.push(txs[j])
-          j++
-        } else {
-          break
-        }
-      }
-
-      if (run.length >= 2) {
-        const representative = { ...run[0], _groupCount: run.length, _groupTxs: run } as any
-        items.push({ key: itemKey(run[run.length - 1]), type: 'tx', tx: representative })
-      } else {
-        items.push({ key: itemKey(tx), type: 'tx', tx })
-      }
-      i = j
+    } else if (run.length === 1) {
+      items.push({ key, type: 'tx', tx })
     } else if (type === 'value_transfer') {
-      // Group ALL consecutive LYX transfers together
-      const run: (Transaction & { _virtualKey?: string })[] = [tx]
-      let j = i + 1
-      while (j < txs.length) {
-        const { type: nextType } = classifyTransaction(txs[j])
-        if (nextType === 'value_transfer') {
-          run.push(txs[j])
-          j++
-        } else {
-          break
-        }
-      }
-
-      if (run.length >= 2) {
-        items.push({
-          key: itemKey(run[run.length - 1]),
-          type: 'transfer-group',
-          transactions: run,
-        })
-      } else {
-        items.push({ key: itemKey(tx), type: 'tx', tx })
-      }
-      i = j
-    } else if (getTokenActivitySignature(tx, type)) {
-      // Group bursts of the same mint/transfer/burn (same actor, receiver and token)
-      // where each action follows the previous one within a short time window
-      const signature = getTokenActivitySignature(tx, type)!
-      const run: (Transaction & { _virtualKey?: string })[] = [tx]
-      let j = i + 1
-      while (j < txs.length) {
-        const next = txs[j]
-        const nextSignature = getTokenActivitySignature(next, classifyTransaction(next).type)
-        const gap = Math.abs(run[run.length - 1].blockTimestamp - next.blockTimestamp)
-        if (nextSignature && isSameTokenActivity(signature, nextSignature) && gap <= TOKEN_GROUP_MAX_GAP_SECONDS) {
-          run.push(next)
-          j++
-        } else {
-          break
-        }
-      }
-
-      if (run.length >= 2) {
-        // Key on the oldest item (see itemKey) so the group grows in place
-        items.push({
-          key: itemKey(run[run.length - 1]),
-          type: 'token-group',
-          transactions: run,
-          tokenSignature: signature,
-        })
-      } else {
-        items.push({ key: itemKey(tx), type: 'tx', tx })
-      }
-      i = j
+      items.push({ key, type: 'transfer-group', transactions: run })
+    } else if (tokenSignature) {
+      items.push({ key, type: 'token-group', transactions: run, tokenSignature })
     } else {
-      items.push({ key: itemKey(tx), type: 'tx', tx })
-      i++
+      // Repeated profile or token metadata updates collapse into a single card —
+      // attach all grouped txs for pagination
+      const representative = { ...tx, _groupCount: run.length, _groupTxs: run } as any
+      items.push({ key, type: 'tx', tx: representative })
     }
   }
-  return assignStableKeys(items.map(item => ({ ...item, memberKeys: displayItemMembers(item).map(itemKey) })))
+
+  // Runs overlap when transactions have several cards: order by newest member
+  const position = new Map(txs.map((tx, index) => [transactionKey(tx), index]))
+  const newest = (item: DisplayItem) => position.get(transactionKey(displayItemMembers(item)[0])) ?? 0
+  items.sort((a, b) => newest(a) - newest(b))
+
+  return assignStableKeys(items.map(item => ({ ...item, memberKeys: displayItemMembers(item).map(transactionKey) })))
 })
 
 function getCardComponent(tx: Transaction): Component {
