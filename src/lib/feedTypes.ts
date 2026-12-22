@@ -87,6 +87,8 @@ export interface DataChangedDecoded {
   value?: string
   subtype?: string
   profile_id?: string
+  /** `contract-tokenId`, for data of a single NFT */
+  token_id?: string
 }
 
 export interface ActionExecutedDecoded {

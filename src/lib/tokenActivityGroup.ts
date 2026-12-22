@@ -33,8 +33,10 @@ export interface TokenMovement {
   verb: 'burned' | 'sent' | 'minted' | 'received'
   contract: string
   transactions: Transaction[]
-  /** Number of different receivers */
+  /** Number of different receivers (senders for received tokens) */
   receivers: number
+  /** The receiver (sender for received tokens) if there is just one, else empty */
+  counterparty: string
 }
 
 const MOVEMENT_VERBS: TokenMovement['verb'][] = ['burned', 'sent', 'minted', 'received']
@@ -154,10 +156,12 @@ export function getTokenMovements(txs: readonly Transaction[], actor: string): T
     if (!verb) continue
     const key = `${verb}|${signature.contract}`
     const movement = movements.get(key)
-      ?? { verb, contract: signature.contract, transactions: [], receivers: 0, counterparties: new Set() }
+      ?? { verb, contract: signature.contract, transactions: [], receivers: 0, counterparty: '', counterparties: new Set() }
     movements.set(key, movement)
     movement.transactions.push(tx)
-    movement.receivers = movement.counterparties.add(signature.counterparty).size
+    const counterparty = verb === 'received' ? signature.actor : signature.counterparty
+    movement.receivers = movement.counterparties.add(counterparty).size
+    movement.counterparty = movement.receivers === 1 ? counterparty : ''
   }
   return [...movements.values()]
     .map(({ counterparties: _, ...movement }) => movement)

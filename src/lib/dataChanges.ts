@@ -47,7 +47,7 @@ interface ShownTransfers {
   parties: Set<string>
   /** NFT contracts that minted. */
   minting: Set<string>
-  /** Minted token ids that are contract addresses (e.g. Forever Moments). */
+  /** Minted tokens as `contract-tokenId`, and as address for ids that are contracts (e.g. Forever Moments). */
   minted: Set<string>
 }
 
@@ -60,6 +60,7 @@ function findShownTransfers(entries: readonly FeedEntry[]): ShownTransfers {
     if (to) shown.parties.add(scopedKey(entry, to))
     if (entry.eventType === 'lsp8_transfer' && from === ZERO_ADDRESS) {
       shown.minting.add(scopedKey(entry, entry.address))
+      shown.minted.add(scopedKey(entry, `${entry.address}-${tokenId}`))
       shown.minted.add(scopedKey(entry, `0x${String(tokenId ?? '').slice(-40)}`))
     }
   }
@@ -69,7 +70,14 @@ function findShownTransfers(entries: readonly FeedEntry[]): ShownTransfers {
 function isShownByTransfer(entry: FeedEntry, shown: ShownTransfers): boolean {
   const key = scopedKey(entry, entry.address)
   if (entry.dataKey?.startsWith('lsp5ReceivedAssets')) return shown.parties.has(key)
-  return shown.minted.has(key) || (entry.dataKey === 'lsp4Metadata' && shown.minting.has(key))
+  if (shown.minted.has(key)) return true
+  if (entry.dataKey !== 'lsp4Metadata') return false
+
+  const { subtype, token_id } = (entry.decoded ?? {}) as DataChangedDecoded
+  if (token_id) return shown.minted.has(scopedKey(entry, token_id))
+  // The indexer often leaves out the token_id of NFT metadata, but marks the
+  // metadata of the collection itself, which no mint card shows
+  return subtype !== 'asset_info_updated' && shown.minting.has(key)
 }
 
 function scopedKey(entry: FeedEntry, address: string): string {

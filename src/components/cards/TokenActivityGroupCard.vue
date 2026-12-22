@@ -26,6 +26,10 @@
               <span>{{ move.name }}</span>
             </a>
             <span v-if="move.verb === 'sent' && move.receivers > 1">to {{ move.receivers }} addresses</span>
+            <template v-if="move.namedCounterparty">
+              {{ move.verb === 'sent' ? 'to' : 'from' }}
+              <ProfileBadge v-bind="getBadgeProps(move.namedCounterparty)" size="x-small" />
+            </template>
           </template>
           <span v-if="hiddenCount">+{{ hiddenCount }} more</span>
           <template v-if="isTransfer">to</template>
@@ -126,8 +130,30 @@ const shownMovements = computed(() => {
     .map(move => ({ ...move, amount: getTotalAmount(move), name: getTokenName(move), iconUrl: getTokenIconUrl(move.contract) }))
     .filter(move => !isMixed.value || move.amount !== '0')
     .slice(0, MAX_SHOWN_MOVEMENTS)
-  return moves.map((move, i) => ({ ...move, showVerb: move.verb !== moves[i - 1]?.verb }))
+  return moves.map((move, i) => ({
+    ...move,
+    showVerb: move.verb !== moves[i - 1]?.verb,
+    namedCounterparty: isMixed.value && move.verb !== moves[i + 1]?.verb ? getSharedCounterparty(moves, move.verb) : '',
+  }))
 })
+
+/** The one address all sent tokens went to, or all received tokens came from. */
+function getSharedCounterparty(moves: TokenMovement[], verb: TokenMovement['verb']): string {
+  if (verb !== 'sent' && verb !== 'received') return ''
+  const counterparties = new Set(moves.filter(move => move.verb === verb).map(move => move.counterparty))
+  return counterparties.size === 1 ? [...counterparties][0] : ''
+}
+
+function getBadgeProps(address: string) {
+  const identity = getIdentity(address)
+  return {
+    address,
+    name: identity?.name,
+    profileUrl: getProfileUrl(identity?.profileImages),
+    isEOA: checkIsEOA(identity),
+    isBot: checkIsBot(identity),
+  }
+}
 
 // Moves the summary does not mention; they are listed when expanded
 const hiddenCount = computed(() =>
@@ -189,8 +215,8 @@ function formatTokenAmount(value: bigint, decimals: number): string {
 // Queue address resolution
 watchEffect(() => {
   const { actor, counterparty } = props.signature
-  const contracts = shownMovements.value.map(move => move.contract)
-  queueResolve(props.chainId, [...new Set([actor, counterparty, ...contracts].filter(Boolean))])
+  const shown = shownMovements.value.flatMap(move => [move.contract, move.namedCounterparty])
+  queueResolve(props.chainId, [...new Set([actor, counterparty, ...shown].filter(Boolean))])
 })
 
 function toggleIfBackground(e: MouseEvent) {
