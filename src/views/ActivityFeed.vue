@@ -76,7 +76,7 @@
 import { ref, computed, watch, watchEffect, onMounted, onUnmounted, provide } from 'vue'
 import { useRoute } from 'vue-router'
 import { ADDRESS_RESOLUTION_KEY } from '../lib/addressResolutionContext'
-import { AddressResolutionStore } from '@lukso/activity-sdk/address-resolution'
+import { AddressResolutionStore } from '../lib/addressResolutionStore'
 import { useFeedApi } from '../composables/useFeedApi'
 import { DEFAULT_CHAIN_ID, normalizeChainId } from '../lib/chains'
 import { FEED_PAGE_SIZE } from '../lib/feedQuery'
@@ -111,7 +111,7 @@ const {
   enrichedIdentities,
 } = useFeedApi(profileIdRef, FEED_PAGE_SIZE, chainId)
 
-// --- Address resolution (re-uses SDK's store + provides context for card components) ---
+// --- Address resolution (batching store + context for card components) ---
 // Enriched identities from the feed query are merged with the store's resolved addresses,
 // giving cards immediate access to profile names, token icons, etc. without waiting
 // for separate resolution API calls.
