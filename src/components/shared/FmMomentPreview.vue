@@ -106,7 +106,7 @@ let fetched = false
 watch(() => props.address, (addr) => {
   if (addr && !fetched) {
     fetched = true
-    fetchTokenName(addr).then(meta => {
+    fetchTokenName(addr, props.chainId).then(meta => {
       if (meta) {
         if (meta.name) envioMomentName.value = meta.name
         if (meta.lsp4TokenName) envioCollectionName.value = meta.lsp4TokenName
@@ -131,7 +131,7 @@ watch(() => props.address, (addr) => {
         }).catch(() => {})
       }
     })
-    fetchLikesBalance(addr).then(count => {
+    fetchLikesBalance(addr, props.chainId).then(count => {
       if (count) likesCount.value = count
     })
   }

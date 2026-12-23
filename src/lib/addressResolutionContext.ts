@@ -9,6 +9,7 @@ import type { InjectionKey, Ref } from 'vue'
 export type AddressResolutionKey = string | { address: string; tokenId: string }
 
 export interface AddressResolutionContext {
+  chainId: Ref<number>
   resolvedAddresses: Ref<Record<string, any>>
   requestResolution: (key: AddressResolutionKey) => void
   isResolving: (key: AddressResolutionKey) => boolean

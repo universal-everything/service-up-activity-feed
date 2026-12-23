@@ -824,7 +824,7 @@ let envioFetched = false
 watch(() => receiver.value, (addr) => {
   if (addr && !envioFetched && !isBatchTransfer.value && (transferType.value === 'lsp7' || transferType.value === 'lyx')) {
     envioFetched = true
-    fetchTokenName(addr).then(meta => {
+    fetchTokenName(addr, props.chainId).then(meta => {
       if (meta) {
         if (meta.name) envioMomentName.value = meta.name
         if (meta.lsp4TokenName) envioCollectionName.value = meta.lsp4TokenName

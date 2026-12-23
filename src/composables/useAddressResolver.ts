@@ -1,7 +1,7 @@
 import { inject, computed, reactive, watch } from 'vue'
 import { ADDRESS_RESOLUTION_KEY } from '../lib/addressResolutionContext'
 import type { AddressIdentity } from '../lib/types'
-import { fetchProfileTags, fetchAssetTokenIdFormats } from '../lib/api'
+import { fetchIdentityExtras } from '../lib/api'
 
 /**
  * Thin wrapper around the address resolution inject.
@@ -11,92 +11,34 @@ import { fetchProfileTags, fetchAssetTokenIdFormats } from '../lib/api'
  * getIdentity() / queueResolve() API that card components use.
  */
 
-// Global tags cache shared across all composable instances
-const tagsCache = reactive<Record<string, string[]>>({})
-const tagsFetched = new Set<string>()
-let tagsBatchTimer: ReturnType<typeof setTimeout> | null = null
-const tagsBatchQueue = new Set<string>()
+// Global cache of tags and lsp8TokenIdFormat, shared across all composable instances
+const extrasCache = reactive<Record<string, Pick<AddressIdentity, 'tags' | 'lsp8TokenIdFormat'>>>({})
+const extrasFetched = new Set<string>()
 
-// Global lsp8TokenIdFormat cache for asset addresses
-const tokenIdFormatCache = reactive<Record<string, number>>({})
-const tokenIdFormatFetched = new Set<string>()
-let tokenIdFormatBatchTimer: ReturnType<typeof setTimeout> | null = null
-const tokenIdFormatBatchQueue = new Set<string>()
-
-function queueTagsFetch(addresses: string[]) {
-  for (const addr of addresses) {
-    const lower = addr.toLowerCase()
-    if (!tagsFetched.has(lower)) {
-      tagsBatchQueue.add(lower)
-    }
-  }
-  if (tagsBatchQueue.size > 0 && !tagsBatchTimer) {
-    tagsBatchTimer = setTimeout(flushTagsBatch, 100)
-  }
+function queueExtrasFetch(address: string, chainId: number) {
+  const key = extrasKey(address, chainId)
+  if (extrasFetched.has(key)) return
+  extrasFetched.add(key)
+  fetchIdentityExtras(address, chainId).then(
+    (extras) => { if (extras) extrasCache[key] = extras },
+    () => extrasFetched.delete(key), // Allow retry on failure
+  )
 }
 
-async function flushTagsBatch() {
-  tagsBatchTimer = null
-  const batch = [...tagsBatchQueue]
-  tagsBatchQueue.clear()
-  if (!batch.length) return
-  for (const addr of batch) tagsFetched.add(addr)
-  try {
-    const result = await fetchProfileTags(batch)
-    for (const [addr, tags] of Object.entries(result)) {
-      tagsCache[addr.toLowerCase()] = tags
-    }
-  } catch {
-    // Allow retry on failure
-    for (const addr of batch) tagsFetched.delete(addr)
-  }
-}
-
-function queueTokenIdFormatFetch(addresses: string[]) {
-  for (const addr of addresses) {
-    const lower = addr.toLowerCase()
-    if (!tokenIdFormatFetched.has(lower)) {
-      tokenIdFormatBatchQueue.add(lower)
-    }
-  }
-  if (tokenIdFormatBatchQueue.size > 0 && !tokenIdFormatBatchTimer) {
-    tokenIdFormatBatchTimer = setTimeout(flushTokenIdFormatBatch, 100)
-  }
-}
-
-async function flushTokenIdFormatBatch() {
-  tokenIdFormatBatchTimer = null
-  const batch = [...tokenIdFormatBatchQueue]
-  tokenIdFormatBatchQueue.clear()
-  if (!batch.length) return
-  for (const addr of batch) tokenIdFormatFetched.add(addr)
-  try {
-    const result = await fetchAssetTokenIdFormats(batch)
-    for (const [addr, format] of Object.entries(result)) {
-      tokenIdFormatCache[addr.toLowerCase()] = format
-    }
-  } catch {
-    for (const addr of batch) tokenIdFormatFetched.delete(addr)
-  }
+function extrasKey(address: string, chainId: number): string {
+  return `${chainId}|${address.toLowerCase()}`
 }
 
 export function useAddressResolver() {
   const ctx = inject(ADDRESS_RESOLUTION_KEY, undefined)
 
-  // Watch for new resolved addresses and fetch their tags
+  // Watch for new resolved addresses and fetch their tags or token id format
   if (ctx) {
     watch(() => Object.keys(ctx.resolvedAddresses.value), (keys) => {
-      const profileAddrs: string[] = []
-      const assetAddrs: string[] = []
       for (const addr of keys) {
-        const info = ctx.resolvedAddresses.value[addr]
-        if (!info) continue
-        const gqlType = (info as any).__gqltype
-        if (gqlType === 'Profile') profileAddrs.push(addr)
-        else if (gqlType === 'Asset') assetAddrs.push(addr)
+        const gqlType = ctx.resolvedAddresses.value[addr]?.__gqltype
+        if (gqlType === 'Profile' || gqlType === 'Asset') queueExtrasFetch(addr, ctx.chainId.value)
       }
-      if (profileAddrs.length) queueTagsFetch(profileAddrs)
-      if (assetAddrs.length) queueTokenIdFormatFetch(assetAddrs)
     }, { immediate: true })
   }
 
@@ -107,14 +49,8 @@ export function useAddressResolver() {
     if (!info) return undefined
     // EnhancedInfo is a superset of AddressIdentity (has [key: string]: unknown)
     const identity = info as unknown as AddressIdentity
-    // Enrich with tags from Envio if available
-    if (tagsCache[lower]) {
-      identity.tags = tagsCache[lower]
-    }
-    // Enrich with lsp8TokenIdFormat from Envio if available
-    if (tokenIdFormatCache[lower] != null) {
-      identity.lsp8TokenIdFormat = tokenIdFormatCache[lower]
-    }
+    // Enrich with tags and lsp8TokenIdFormat from Envio if available
+    Object.assign(identity, extrasCache[extrasKey(lower, ctx.chainId.value)])
     return identity
   }
 
