@@ -1,6 +1,6 @@
 <template>
   <a
-    :href="`https://universaleverything.io/${address}`"
+    :href="profileLink(address)"
     target="_blank"
     rel="noopener noreferrer"
     class="flex items-start gap-2 min-w-0 hover:opacity-80 transition-opacity cursor-pointer no-underline"
@@ -39,11 +39,13 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { useDarkMode } from '../../composables/useDarkMode'
+import { useLinks } from '../../composables/useLinks'
 import { shortenAddress } from '../../lib/formatters'
 import BotBadge from './BotBadge.vue'
 import ProfileAvatar from './ProfileAvatar.vue'
 
 const { isDark } = useDarkMode()
+const { profileLink } = useLinks()
 
 const sizeSteps = ['x-small', 'small', 'medium', 'large'] as const
 

@@ -8,7 +8,7 @@
           <a
             v-for="addr in previewAddresses"
             :key="addr"
-            :href="`https://universaleverything.io/${addr}`"
+            :href="profileLink(addr)"
             target="_blank"
             rel="noopener noreferrer"
             class="block"
@@ -69,6 +69,7 @@
 import { ref, computed, watchEffect } from 'vue'
 import type { Transaction } from '../../lib/types'
 import { useAddressResolver } from '../../composables/useAddressResolver'
+import { useLinks } from '../../composables/useLinks'
 import { transactionKey } from '../../lib/displayKeys'
 import { optimizeImageUrl, formatLYX } from '../../lib/formatters'
 import { isEOA, makeBlockie } from '../../lib/eoa'
@@ -82,6 +83,7 @@ const props = defineProps<{
 }>()
 
 const { getIdentity, queueResolve } = useAddressResolver()
+const { profileLink } = useLinks()
 
 const expanded = ref(false)
 

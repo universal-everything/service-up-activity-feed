@@ -16,7 +16,7 @@
           <template v-for="(move, index) in shownMovements" :key="`${move.verb}-${move.contract}`">
             <span v-if="move.showVerb">{{ index ? '· ' : '' }}{{ move.verb }}</span>
             <a
-              :href="`https://universaleverything.io/asset/${move.contract}`"
+              :href="assetLink(move.contract)"
               target="_blank"
               rel="noopener noreferrer"
               class="inline-flex items-center gap-1 font-medium text-neutral-800 dark:text-neutral-200 hover:underline"
@@ -83,6 +83,7 @@ import type { TokenActivitySignature, TokenMovement } from '../../lib/tokenActiv
 import { getRawTokenAmount, getTokenMovements } from '../../lib/tokenActivityGroup'
 import { transactionKey } from '../../lib/displayKeys'
 import { useAddressResolver } from '../../composables/useAddressResolver'
+import { useLinks } from '../../composables/useLinks'
 import { classifyTransaction, formatWhole, optimizeImageUrl } from '../../lib/formatters'
 import { isEOA as checkIsEOA, isBot as checkIsBot } from '../../lib/eoa'
 import ProfileBadge from '../shared/ProfileBadge.vue'
@@ -96,6 +97,7 @@ const props = defineProps<{
 }>()
 
 const { getIdentity, queueResolve } = useAddressResolver()
+const { assetLink } = useLinks()
 
 const expanded = ref(false)
 

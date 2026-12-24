@@ -21,7 +21,7 @@
             <a
               v-for="tx in previewTxs"
               :key="transactionKey(tx)"
-              :href="`https://universaleverything.io/${getTarget(tx)}`"
+              :href="profileLink(getTarget(tx))"
               target="_blank"
               rel="noopener noreferrer"
               class="block"
@@ -51,7 +51,7 @@
             <a
               v-for="tx in previewTxs"
               :key="transactionKey(tx)"
-              :href="`https://universaleverything.io/${getActor(tx)}`"
+              :href="profileLink(getActor(tx))"
               target="_blank"
               rel="noopener noreferrer"
               class="block"
@@ -118,6 +118,7 @@
 import { ref, computed, watchEffect } from 'vue'
 import type { Transaction } from '../../lib/types'
 import { useAddressResolver } from '../../composables/useAddressResolver'
+import { useLinks } from '../../composables/useLinks'
 import { transactionKey } from '../../lib/displayKeys'
 import { optimizeImageUrl } from '../../lib/formatters'
 import { isEOA, isBot, makeBlockie } from '../../lib/eoa'
@@ -140,6 +141,7 @@ const props = defineProps<{
 }>()
 
 const { getIdentity, queueResolve } = useAddressResolver()
+const { profileLink } = useLinks()
 
 const expanded = ref(false)
 
