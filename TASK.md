@@ -112,7 +112,7 @@ Resolves addresses to profile metadata.
 
 ## File Structure
 ```
-service-up-activity-feed-draft/
+service-up-activity-feed/
 ├── index.html
 ├── package.json
 ├── vite.config.ts
@@ -153,7 +153,7 @@ service-up-activity-feed-draft/
 - The Vue Router must use hash mode OR configure 404.html fallback for path-based routing on GH Pages
 
 ## Repository
-- Push to: `https://github.com/lukso-network/service-up-activity-feed-draft`
+- Push to: `https://github.com/universal-everything/service-up-activity-feed`
 - Branch: `main`
 - Make it buildable and deployable immediately
 

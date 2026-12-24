@@ -1,7 +1,7 @@
 # Activity Feed — UI Redesign Plan
 
 > **Research Gist:** https://gist.github.com/emmet-bot/bcdc7cd67cee66a2861a6dfac393d41f
-> **Repo:** https://github.com/lukso-network/service-up-activity-feed-draft
+> **Repo:** https://github.com/universal-everything/service-up-activity-feed
 > **API:** https://auth-simple.pages.dev/api/activity (Andreas's backend)
 > **Web Components Storybook:** https://tools-web-components.pages.dev/
 
