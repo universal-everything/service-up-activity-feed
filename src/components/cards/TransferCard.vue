@@ -14,7 +14,7 @@
         <div class="basis-full h-0 sm:hidden"></div>
         <span class="text-sm text-neutral-500 dark:text-neutral-400">minted</span>
         <a
-          :href="`https://universaleverything.io/asset/${mintTokenContract}`"
+          :href="assetLink(mintTokenContract)"
           target="_blank"
           rel="noopener noreferrer"
           class="inline-flex items-center gap-1 text-sm font-medium text-neutral-800 dark:text-neutral-200 hover:underline"
@@ -45,7 +45,7 @@
     <span class="text-sm text-neutral-500 dark:text-neutral-400 flex items-center gap-1">
       minted
       <a
-        :href="`https://universaleverything.io/asset/${mintTokenContract}`"
+        :href="assetLink(mintTokenContract)"
         target="_blank"
         rel="noopener noreferrer"
         class="inline-flex items-center gap-1 font-medium text-neutral-800 dark:text-neutral-200 hover:underline"
@@ -73,7 +73,7 @@
       <span class="text-sm text-neutral-500 dark:text-neutral-400 flex items-center gap-1">
         burned
         <a
-          :href="`https://universaleverything.io/asset/${tokenContractAddress}`"
+          :href="assetLink(tokenContractAddress)"
           target="_blank"
           rel="noopener noreferrer"
           class="inline-flex items-center gap-1 font-medium text-neutral-800 dark:text-neutral-200 hover:underline"
@@ -105,7 +105,7 @@
     <span class="text-sm text-neutral-500 dark:text-neutral-400 flex items-center gap-1">
       burned
       <a
-        :href="`https://universaleverything.io/asset/${tokenContractAddress}`"
+        :href="assetLink(tokenContractAddress)"
         target="_blank"
         rel="noopener noreferrer"
         class="inline-flex items-center gap-1 font-medium text-neutral-800 dark:text-neutral-200 hover:underline"
@@ -133,7 +133,7 @@
     <span class="text-sm text-neutral-500 dark:text-neutral-400 flex items-center gap-1">
       sent
       <a
-        :href="`https://universaleverything.io/asset/${tokenContractAddress}`"
+        :href="assetLink(tokenContractAddress)"
         target="_blank"
         rel="noopener noreferrer"
         class="inline-flex items-center gap-1 font-medium text-neutral-800 dark:text-neutral-200 hover:underline"
@@ -149,7 +149,7 @@
       <a
         v-for="r in batchPreviewRecipients"
         :key="r.address"
-        :href="`https://universaleverything.io/${r.address}`"
+        :href="profileLink(r.address)"
         target="_blank"
         rel="noopener noreferrer"
         class="block"
@@ -215,7 +215,7 @@
       <span class="text-sm text-neutral-500 dark:text-neutral-400 flex items-center gap-1">
         sent
         <a
-          :href="`https://universaleverything.io/asset/${tokenContractAddress}`"
+          :href="assetLink(tokenContractAddress)"
           target="_blank"
           rel="noopener noreferrer"
           class="inline-flex items-center gap-1 font-medium text-neutral-800 dark:text-neutral-200 hover:underline"
@@ -257,7 +257,7 @@
       <span class="text-sm text-neutral-500 dark:text-neutral-400 flex items-center gap-1">
         {{ transferComment ? 'commented with' : (isLikesTransfer ? 'liked with' : 'sent') }}
         <a
-          :href="`https://universaleverything.io/asset/${tokenContractAddress}`"
+          :href="assetLink(tokenContractAddress)"
           target="_blank"
           rel="noopener noreferrer"
           class="inline-flex items-center gap-1 font-medium text-neutral-800 dark:text-neutral-200 hover:underline"
@@ -311,7 +311,7 @@
     <!-- Actor (sender) -->
     <template v-if="senderIsAsset">
       <a
-        :href="`https://universaleverything.io/asset/${tx.from}`"
+        :href="assetLink(tx.from)"
         target="_blank"
         rel="noopener noreferrer"
         class="flex flex-nowrap items-center gap-1.5 min-w-0 hover:opacity-80 transition-opacity cursor-pointer no-underline"
@@ -346,7 +346,7 @@
       <template v-else-if="transferType === 'lsp7'">
         Sent
         <a
-          :href="`https://universaleverything.io/asset/${tokenContractAddress}`"
+          :href="assetLink(tokenContractAddress)"
           target="_blank"
           rel="noopener noreferrer"
           class="inline-flex items-center gap-1 font-medium text-neutral-800 dark:text-neutral-200 hover:underline"
@@ -359,7 +359,7 @@
       <template v-else>
         Sent
         <a
-          :href="`https://universaleverything.io/asset/${tokenContractAddress}`"
+          :href="assetLink(tokenContractAddress)"
           target="_blank"
           rel="noopener noreferrer"
           class="inline-flex items-center gap-1 font-medium text-neutral-800 dark:text-neutral-200 hover:underline"
@@ -375,7 +375,7 @@
     <!-- Target (receiver) -->
     <template v-if="receiverIsAsset">
       <a
-        :href="`https://universaleverything.io/asset/${receiver}`"
+        :href="assetLink(receiver)"
         target="_blank"
         rel="noopener noreferrer"
         class="flex flex-nowrap items-center gap-1.5 min-w-0 hover:opacity-80 transition-opacity cursor-pointer no-underline"
@@ -403,6 +403,7 @@
 import { computed, ref, watch, watchEffect } from 'vue'
 import type { Transaction } from '../../lib/types'
 import { useAddressResolver } from '../../composables/useAddressResolver'
+import { useLinks } from '../../composables/useLinks'
 import { formatLYX, formatWhole, optimizeImageUrl, classifyTransaction } from '../../lib/formatters'
 import { isEOA as checkIsEOA, isBot as checkIsBot, makeBlockie } from '../../lib/eoa'
 import { fetchTokenName } from '../../lib/api'
@@ -422,6 +423,7 @@ const props = defineProps<{
 }>()
 
 const { getIdentity, queueResolve } = useAddressResolver()
+const { profileLink, assetLink } = useLinks()
 const envioMomentName = ref<string | null>(null)
 const envioCollectionName = ref<string | null>(null)
 

@@ -148,6 +148,7 @@
 import { computed, ref, watch } from 'vue'
 import type { Transaction } from '../../lib/types'
 import { useAddressResolver } from '../../composables/useAddressResolver'
+import { useLinks } from '../../composables/useLinks'
 import { shortenAddress, optimizeImageUrl } from '../../lib/formatters'
 import { isEOA as checkIsEOA, isBot as checkIsBot } from '../../lib/eoa'
 import { getIdentityAvatarUrl } from '../../lib/avatar'
@@ -164,6 +165,7 @@ const props = defineProps<{
 }>()
 
 const { getIdentity, queueResolve } = useAddressResolver()
+const { assetLink } = useLinks()
 const detailsExpanded = ref(false)
 const currentPage = ref(0)
 const groupCount = computed(() => (props.tx as any)._groupCount || 1)
@@ -197,9 +199,9 @@ const tokenAddress = computed(() => props.tx.to)
 
 const assetUrl = computed(() => {
   if (isTokenIdUpdate.value && rawTokenId.value) {
-    return `https://universaleverything.io/asset/${tokenAddress.value}/tokenId/${rawTokenId.value}`
+    return assetLink(tokenAddress.value, rawTokenId.value)
   }
-  return `https://universaleverything.io/asset/${tokenAddress.value}`
+  return assetLink(tokenAddress.value)
 })
 
 // Action text based on lsp4TokenType:

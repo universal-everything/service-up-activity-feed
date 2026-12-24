@@ -71,6 +71,7 @@ import { computed, watchEffect } from 'vue'
 import type { Transaction } from '../../lib/types'
 import { PHLOX_LYX_ASSET, PHLOX } from '../../lib/phlox'
 import { useAddressResolver } from '../../composables/useAddressResolver'
+import { useLinks } from '../../composables/useLinks'
 import { optimizeImageUrl } from '../../lib/formatters'
 import { isEOA as checkIsEOA, isBot as checkIsBot } from '../../lib/eoa'
 import CompactCard from './CompactCard.vue'
@@ -83,6 +84,7 @@ const props = defineProps<{
 }>()
 
 const { getIdentity, queueResolve } = useAddressResolver()
+const { assetLink } = useLinks()
 
 // Non-null swap descriptor — this card is only rendered when classifyTransaction
 // returns 'phlox_swap', which requires tx.phloxSwap to be set.
@@ -169,7 +171,7 @@ const outputLinkTag = computed(() => isLyxAsset(swap.value.output.address) ? 'sp
 const inputLinkAttrs = computed(() => {
   if (isLyxAsset(swap.value.input.address)) return {}
   return {
-    href: `https://universaleverything.io/asset/${swap.value.input.address}`,
+    href: assetLink(swap.value.input.address),
     target: '_blank',
     rel: 'noopener noreferrer',
   }
@@ -178,7 +180,7 @@ const inputLinkAttrs = computed(() => {
 const outputLinkAttrs = computed(() => {
   if (isLyxAsset(swap.value.output.address)) return {}
   return {
-    href: `https://universaleverything.io/asset/${swap.value.output.address}`,
+    href: assetLink(swap.value.output.address),
     target: '_blank',
     rel: 'noopener noreferrer',
   }

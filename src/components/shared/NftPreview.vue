@@ -71,6 +71,7 @@
 <script setup lang="ts">
 import { computed, ref, watch, onBeforeUnmount } from 'vue'
 import { useAddressResolver } from '../../composables/useAddressResolver'
+import { useLinks } from '../../composables/useLinks'
 import { shortenAddress, optimizeImageUrl } from '../../lib/formatters'
 import { isEOA as checkIsEOA } from '../../lib/eoa'
 import { getIdentityAvatarUrl } from '../../lib/avatar'
@@ -87,6 +88,7 @@ const props = defineProps<{
 }>()
 
 const { getIdentity, queueResolve } = useAddressResolver()
+const { assetLink } = useLinks()
 
 const identity = computed(() => getIdentity(props.address))
 const addressIsEOA = computed(() => checkIsEOA(identity.value))
@@ -94,9 +96,9 @@ const addressAvatarUrl = computed(() => getIdentityAvatarUrl(identity.value, 120
 
 const assetUrl = computed(() => {
   if (props.tokenId) {
-    return `https://universaleverything.io/asset/${props.address}/tokenId/${props.tokenId}`
+    return assetLink(props.address, props.tokenId)
   }
-  return `https://universaleverything.io/asset/${props.address}`
+  return assetLink(props.address)
 })
 
 const displayName = computed(() =>

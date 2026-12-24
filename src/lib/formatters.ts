@@ -99,20 +99,6 @@ export function formatFunctionName(name?: string): string {
     .trim()
 }
 
-export function getExplorerUrl(hash: string, chainId: number): string {
-  const base = chainId === 4201
-    ? 'https://explorer.execution.testnet.lukso.network'
-    : 'https://explorer.lukso.network'
-  return `${base}/tx/${hash}`
-}
-
-export function getExplorerAddressUrl(address: string, chainId: number): string {
-  const base = chainId === 4201
-    ? 'https://explorer.execution.testnet.lukso.network'
-    : 'https://explorer.lukso.network'
-  return `${base}/address/${address}`
-}
-
 export function classifyTransaction(tx: Transaction): {
   type: string
   label: string

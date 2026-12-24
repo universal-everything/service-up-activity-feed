@@ -3,7 +3,7 @@
     <div class="flex gap-2">
       <span class="text-neutral-400 w-20 flex-shrink-0">Tx Hash</span>
       <a
-        :href="`https://explorer.lukso.network/tx/${tx.transactionHash}`"
+        :href="explorerTxLink(tx.transactionHash)"
         target="_blank"
         rel="noopener noreferrer"
         class="text-blue-500 hover:text-blue-600 dark:text-blue-400 dark:hover:text-blue-300 truncate"
@@ -14,7 +14,7 @@
     <div class="flex gap-2">
       <span class="text-neutral-400 w-20 flex-shrink-0">From</span>
       <a
-        :href="`https://explorer.lukso.network/address/${tx.from}`"
+        :href="explorerAddressLink(tx.from)"
         target="_blank"
         rel="noopener noreferrer"
         class="text-blue-500 hover:text-blue-600 dark:text-blue-400 dark:hover:text-blue-300 truncate"
@@ -25,7 +25,7 @@
     <div class="flex gap-2">
       <span class="text-neutral-400 w-20 flex-shrink-0">To</span>
       <a
-        :href="`https://explorer.lukso.network/address/${tx.to}`"
+        :href="explorerAddressLink(tx.to)"
         target="_blank"
         rel="noopener noreferrer"
         class="text-blue-500 hover:text-blue-600 dark:text-blue-400 dark:hover:text-blue-300 truncate"
@@ -80,10 +80,13 @@
 
 <script setup lang="ts">
 import { ref } from 'vue'
+import { useLinks } from '../../composables/useLinks'
 
 const props = defineProps<{
   tx: Record<string, unknown>
 }>()
+
+const { explorerTxLink, explorerAddressLink } = useLinks()
 
 const showRaw = ref(false)
 const copied = ref(false)
