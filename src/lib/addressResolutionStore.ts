@@ -1,4 +1,4 @@
-import type { EnhancedInfo } from '@lukso/transaction-decoder'
+import type { AddressIdentity } from './types'
 import type { AddressResolutionKey as DataKey } from './addressResolutionContext'
 
 // Copied from `@lukso/activity-sdk/address-resolution` (0.1.0-dev.0a1e0b9), which
@@ -21,7 +21,7 @@ export interface AddressResolutionStoreOptions {
   batchDelay?: number
 }
 
-type Listener = (resolved: Record<string, EnhancedInfo>) => void
+type Listener = (resolved: Record<string, AddressIdentity>) => void
 
 /**
  * Client-side address resolution with queue-based batching.
@@ -30,7 +30,7 @@ type Listener = (resolved: Record<string, EnhancedInfo>) => void
  * The store batches them and calls /api/resolve in chunks.
  */
 export class AddressResolutionStore {
-  private _resolved: Record<string, EnhancedInfo> = {}
+  private _resolved: Record<string, AddressIdentity> = {}
   private _resolving = new Set<string>()
   private _queue: DataKey[] = []
   private _timer: ReturnType<typeof setTimeout> | null = null
@@ -62,7 +62,7 @@ export class AddressResolutionStore {
     if (this._resolved[key] || this._resolving.has(key)) return
 
     // Mark as in-progress (empty object) to prevent duplicate requests
-    this._resolved[key] = {} as EnhancedInfo
+    this._resolved[key] = {} as AddressIdentity
 
     this._queue.push(dataKey)
 
@@ -81,14 +81,14 @@ export class AddressResolutionStore {
   /**
    * Get the resolved data for a key, or undefined if not resolved.
    */
-  getResolved(dataKey: DataKey): EnhancedInfo | undefined {
+  getResolved(dataKey: DataKey): AddressIdentity | undefined {
     return this._resolved[normalizeKey(dataKey)]
   }
 
   /**
    * Get all resolved addresses.
    */
-  getAllResolved(): Record<string, EnhancedInfo> {
+  getAllResolved(): Record<string, AddressIdentity> {
     return { ...this._resolved }
   }
 
@@ -140,18 +140,18 @@ export class AddressResolutionStore {
         for (const dataKey of batch) {
           const key = normalizeKey(dataKey)
           if (!result.addresses[key]) {
-            this._resolved[key] = {} as EnhancedInfo
+            this._resolved[key] = {} as AddressIdentity
           }
         }
       } else {
         // Request failed — mark all as empty
         for (const dataKey of batch) {
-          this._resolved[normalizeKey(dataKey)] = {} as EnhancedInfo
+          this._resolved[normalizeKey(dataKey)] = {} as AddressIdentity
         }
       }
     } catch {
       for (const dataKey of batch) {
-        this._resolved[normalizeKey(dataKey)] = {} as EnhancedInfo
+        this._resolved[normalizeKey(dataKey)] = {} as AddressIdentity
       }
     } finally {
       for (const dataKey of batch) {

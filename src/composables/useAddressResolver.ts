@@ -47,7 +47,7 @@ export function useAddressResolver() {
     const lower = address.toLowerCase()
     const info = ctx.resolvedAddresses.value[lower]
     if (!info) return undefined
-    // EnhancedInfo is a superset of AddressIdentity (has [key: string]: unknown)
+    // Resolved entries can hold more fields than AddressIdentity
     const identity = info as unknown as AddressIdentity
     // Enrich with tags and lsp8TokenIdFormat from Envio if available
     Object.assign(identity, extrasCache[extrasKey(lower, ctx.chainId.value)])
